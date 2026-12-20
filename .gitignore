@@ -1,0 +1,15 @@
+/temp/
+/doc/book/
+/learning-api-styles/
+/evidence/*
+!/evidence/.gitkeep
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+.venv/
+__pycache__/
+.pytest_cache/
