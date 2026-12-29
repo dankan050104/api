@@ -1,0 +1,242 @@
+{
+  "C001": {
+    "name": "サンプル商事",
+    "industry": "卸売",
+    "contracts": [
+      "当座預金",
+      "証書貸付"
+    ],
+    "balance_jpy": 48000000,
+    "debt_jpy": 180000000,
+    "monthly_net_jpy": [
+      -2000000,
+      -4000000,
+      -6000000
+    ],
+    "years": [
+      {
+        "year": 2023,
+        "sales": 400,
+        "operating_profit": 32,
+        "assets": 300,
+        "equity": 105,
+        "current_assets": 150,
+        "current_liabilities": 100,
+        "debt": 100,
+        "receivables": 50,
+        "operating_cf": 30
+      },
+      {
+        "year": 2024,
+        "sales": 450,
+        "operating_profit": 30,
+        "assets": 340,
+        "equity": 108,
+        "current_assets": 170,
+        "current_liabilities": 120,
+        "debt": 130,
+        "receivables": 75,
+        "operating_cf": 25
+      },
+      {
+        "year": 2025,
+        "sales": 504,
+        "operating_profit": 25,
+        "assets": 400,
+        "equity": 112,
+        "current_assets": 200,
+        "current_liabilities": 160,
+        "debt": 180,
+        "receivables": 120,
+        "operating_cf": 20
+      }
+    ]
+  },
+  "C002": {
+    "name": "みらい製作所",
+    "industry": "製造",
+    "contracts": [
+      "普通預金",
+      "証書貸付"
+    ],
+    "balance_jpy": 92000000,
+    "debt_jpy": 30000000,
+    "monthly_net_jpy": [
+      3000000,
+      2000000,
+      4000000
+    ],
+    "years": [
+      {
+        "year": 2023,
+        "sales": 480,
+        "operating_profit": 54,
+        "assets": 310,
+        "equity": 155,
+        "current_assets": 170,
+        "current_liabilities": 80,
+        "debt": 50,
+        "receivables": 36,
+        "operating_cf": 48
+      },
+      {
+        "year": 2024,
+        "sales": 540,
+        "operating_profit": 65,
+        "assets": 335,
+        "equity": 180,
+        "current_assets": 185,
+        "current_liabilities": 85,
+        "debt": 40,
+        "receivables": 38,
+        "operating_cf": 52
+      },
+      {
+        "year": 2025,
+        "sales": 600,
+        "operating_profit": 72,
+        "assets": 360,
+        "equity": 200,
+        "current_assets": 200,
+        "current_liabilities": 90,
+        "debt": 30,
+        "receivables": 40,
+        "operating_cf": 60
+      }
+    ]
+  },
+  "C003": {
+    "name": "あおぞら物流",
+    "industry": "運輸",
+    "contracts": [
+      "普通預金",
+      "設備資金貸付"
+    ],
+    "balance_jpy": 35000000,
+    "debt_jpy": 150000000,
+    "monthly_net_jpy": [
+      2000000,
+      -3000000,
+      1000000
+    ],
+    "years": [
+      {
+        "year": 2023,
+        "sales": 480,
+        "operating_profit": 34,
+        "assets": 350,
+        "equity": 110,
+        "current_assets": 120,
+        "current_liabilities": 90,
+        "debt": 100,
+        "receivables": 60,
+        "operating_cf": 32
+      },
+      {
+        "year": 2024,
+        "sales": 490,
+        "operating_profit": 35,
+        "assets": 380,
+        "equity": 115,
+        "current_assets": 125,
+        "current_liabilities": 95,
+        "debt": 130,
+        "receivables": 65,
+        "operating_cf": 31
+      },
+      {
+        "year": 2025,
+        "sales": 500,
+        "operating_profit": 35,
+        "assets": 400,
+        "equity": 120,
+        "current_assets": 130,
+        "current_liabilities": 100,
+        "debt": 150,
+        "receivables": 70,
+        "operating_cf": 30
+      }
+    ]
+  },
+  "C004": {
+    "name": "さくら建設",
+    "industry": "建設",
+    "contracts": [
+      "当座預金",
+      "証書貸付"
+    ],
+    "balance_jpy": 8000000,
+    "debt_jpy": 280000000,
+    "monthly_net_jpy": [
+      -1000000,
+      -5000000,
+      -3000000
+    ],
+    "years": [
+      {
+        "year": 2023,
+        "sales": 420,
+        "operating_profit": 8,
+        "assets": 380,
+        "equity": 60,
+        "current_assets": 160,
+        "current_liabilities": 150,
+        "debt": 230,
+        "receivables": 90,
+        "operating_cf": 18
+      },
+      {
+        "year": 2024,
+        "sales": 390,
+        "operating_profit": -5,
+        "assets": 370,
+        "equity": 48,
+        "current_assets": 140,
+        "current_liabilities": 165,
+        "debt": 250,
+        "receivables": 105,
+        "operating_cf": 12
+      },
+      {
+        "year": 2025,
+        "sales": 360,
+        "operating_profit": -12,
+        "assets": 360,
+        "equity": 36,
+        "current_assets": 120,
+        "current_liabilities": 180,
+        "debt": 280,
+        "receivables": 110,
+        "operating_cf": 8
+      }
+    ]
+  },
+  "C005": {
+    "name": "つばさテクノロジー",
+    "industry": "情報通信",
+    "contracts": [
+      "普通預金"
+    ],
+    "balance_jpy": 15000000,
+    "debt_jpy": 0,
+    "monthly_net_jpy": [
+      -1000000,
+      0,
+      1000000
+    ],
+    "years": [
+      {
+        "year": 2025,
+        "sales": 25,
+        "operating_profit": 1,
+        "assets": 30,
+        "equity": 22,
+        "current_assets": 20,
+        "current_liabilities": 8,
+        "debt": 0,
+        "receivables": 6,
+        "operating_cf": 2
+      }
+    ]
+  }
+}

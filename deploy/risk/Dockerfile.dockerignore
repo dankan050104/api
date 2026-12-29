@@ -1,0 +1,10 @@
+**
+!deploy/
+!deploy/risk/
+!deploy/risk/requirements.lock
+!src/
+!src/agent_lab/
+!src/agent_lab/risk_runtime.py
+!src/agent_lab/loan_domain.py
+!src/agent_lab/loan_trace.py
+!src/agent_lab/companies.json

@@ -1,0 +1,19 @@
+version: 0.2
+env:
+  shell: bash
+phases:
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        [[ "$(uname -m)" == aarch64 ]]
+        [[ "$AWS_DEFAULT_REGION" == ap-northeast-1 ]]
+        [[ "$CODEBUILD_RESOLVED_SOURCE_VERSION" =~ ^[0-9a-f]{40}$ ]]
+        account=$(aws sts get-caller-identity --query Account --output text)
+        registry="$account.dkr.ecr.$AWS_DEFAULT_REGION.amazonaws.com"
+        image="$registry/${ECR_REPOSITORY:?}:$CODEBUILD_RESOLVED_SOURCE_VERSION"
+        docker build --platform linux/arm64 -f deploy/risk/Dockerfile -t "$image" .
+        docker run --rm --network none -v "$PWD/tests/test_risk_runtime.py:/app/test_risk_runtime.py:ro" "$image" python -m unittest -v test_risk_runtime
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$registry"
+        docker push "$image"
+        echo "Runtime image URI = $image"
