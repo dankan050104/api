@@ -21,18 +21,16 @@ from loan_domain import assess, load
 from loan_trace import LoanTrace
 
 
-def infer(trend, trace):
+def infer(trend, trace, wat):
     """RuntimeのAWS資格情報でIdentityを呼び、出口専用のJWTを取得する。"""
+    if not wat or not wat.strip():
+        raise RuntimeError("RuntimeのWorkload Access Tokenがありません。A2A受信ヘッダーを確認してください")
     stage = "Identity初期化"
     try:
         region = os.environ["AWS_REGION"]
         identity = boto3.client("bedrock-agentcore", region_name=region,
                                 config=Config(connect_timeout=5, read_timeout=25,
                                               retries={"total_max_attempts": 1}))
-        stage = "GetWorkloadAccessToken"
-        with trace.span(stage, "TOOL"):
-            wat = identity.get_workload_access_token(
-                workloadName=os.environ["RISK_WORKLOAD_NAME"])["workloadAccessToken"]
         stage = "GetResourceOauth2Token"
         with trace.span(stage, "TOOL"):
             token = identity.get_resource_oauth2_token(
@@ -69,12 +67,14 @@ def infer(trend, trace):
                 ("total_tokens","totalTokens")) if v in reply.get("usage", {})}
             return text
     except ClientError as exc:
-        raise RuntimeError(f"{stage}: {exc.response['Error']['Code']}") from None
+        code = exc.response["Error"]["Code"]
+        aws_id = exc.response.get("ResponseMetadata", {}).get("RequestId", "不明")
+        raise RuntimeError(f"{stage}: {code}（AWS要求ID {aws_id}）") from None
     except Exception as exc:
         raise RuntimeError(f"{stage}: {type(exc).__name__}") from None
 
 
-async def analyze(data, trace):
+async def analyze(data, trace, wat):
     customer = data["customer_id"]
     amount = data["amount_jpy"]
     if not isinstance(customer, str) or type(amount) is not int or amount <= 0:
@@ -84,7 +84,7 @@ async def analyze(data, trace):
         result = assess(company["years"], company["debt_jpy"], amount)
         span["outputs"] = result.copy()
     if "hold" not in result:
-        result["comment"] = await asyncio.to_thread(infer, result["trend"], trace)
+        result["comment"] = await asyncio.to_thread(infer, result["trend"], trace, wat)
     return result
 
 
@@ -101,7 +101,11 @@ class RiskExecutor(AgentExecutor):
             if trace.enabled:
                 metadata["spans"] = trace.roots
             with trace.span("信用リスク分析", "AGENT", inputs={"request_id":request_id}) as span:
-                result = await analyze(data, trace)
+                # A2A SDK stores lower-case HTTP headers per call. Follow AgentCore SDK precedence.
+                call = context.call_context
+                headers = call.state.get("headers", {}) if call else {}
+                wat = headers.get("x-amz-bedrock-agentcore-identity-wat") or headers.get("workloadaccesstoken")
+                result = await analyze(data, trace, wat)
                 span["outputs"] = result
         except (ValueError, TypeError, KeyError):
             result = {"error":"顧客ID・希望額・要求ID・入力形式を確認してください"}
