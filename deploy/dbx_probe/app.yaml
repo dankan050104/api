@@ -18,3 +18,7 @@ env:
     value: "1d599ffe-dd28-48b3-ac14-0c3fee1d024d"
   - name: RUNTIME_AUD
     value: "8e565077-7ae9-4b92-b679-14b075f70e5b"
+  - name: REGISTRY_ID
+    value: "wt4Sr3KeERbv3Tz8"
+  - name: RISK_NAME
+    value: "api_learning_risk_agent"
