@@ -1,0 +1,8 @@
+command: ["python", "app.py"]
+env:
+  - name: UC_CREDENTIAL
+    value: "api-learning-loan-advisor-dbx"
+  - name: EXPECTED_ROLE
+    value: "arn:aws:iam::984285320289:role/api-learning-loan-advisor-dbx-role"
+  - name: EXPECTED_SP
+    value: "495893d2-88e7-41b9-9b95-3e89e4c9eaaa"
