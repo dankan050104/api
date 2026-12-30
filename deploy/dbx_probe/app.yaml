@@ -6,3 +6,15 @@ env:
     value: "arn:aws:iam::984285320289:role/api-learning-loan-advisor-dbx-role"
   - name: EXPECTED_SP
     value: "495893d2-88e7-41b9-9b95-3e89e4c9eaaa"
+  - name: WORKLOAD_NAME
+    value: "api-learning-loan-advisor-dbx"
+  - name: OAUTH_PROVIDER
+    value: "api-learning-loan-advisor-entra-m2m"
+  - name: ENTRA_CLIENT
+    value: "3cb52809-d4c5-4daa-8e31-02e34d772c6c"
+  - name: ENTRA_ISSUER
+    value: "https://login.microsoftonline.com/c6fe075f-5cdc-430f-aec3-8c892c7caa62/v2.0"
+  - name: REGISTRY_AUD
+    value: "1d599ffe-dd28-48b3-ac14-0c3fee1d024d"
+  - name: RUNTIME_AUD
+    value: "8e565077-7ae9-4b92-b679-14b075f70e5b"
