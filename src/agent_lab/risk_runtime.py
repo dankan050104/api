@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 import uuid
 from contextlib import contextmanager, suppress
 
@@ -24,7 +25,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 from starlette.responses import JSONResponse
 
-from loan_domain import assess, load
+from loan_domain import assess
 from loan_trace import LoanTrace
 
 
@@ -73,7 +74,7 @@ def correlate(current, request_id, response=None):
         print(json.dumps(fields),flush=True)
 
 
-def infer(trend, trace, wat):
+def access_token(trace, wat, scope_key):
     """RuntimeのAWS資格情報でIdentityを呼び、出口専用のJWTを取得する。"""
     if not wat or not wat.strip():
         raise RuntimeError("RuntimeのWorkload Access Tokenがありません。A2A受信ヘッダーを確認してください")
@@ -83,14 +84,105 @@ def infer(trend, trace, wat):
         identity = boto3.client("bedrock-agentcore", region_name=region,
                                 config=Config(connect_timeout=5, read_timeout=25,
                                               retries={"total_max_attempts": 1}))
-        stage = "GetResourceOauth2Token"
+        stage = "mcp.token" if scope_key == "MCP_SCOPE" else "GetResourceOauth2Token"
         with cloud_span(stage, trace.request_id, SpanKind.CLIENT), trace.span(stage, "TOOL"):
             token = identity.get_resource_oauth2_token(
                 workloadIdentityToken=wat, resourceCredentialProviderName=os.environ["OAUTH_PROVIDER"],
-                oauth2Flow="M2M", scopes=[os.environ["GATEWAY_SCOPE"]]).get("accessToken")
+                oauth2Flow="M2M", scopes=[os.environ[scope_key]]).get("accessToken")
             if not token:
                 raise ValueError("missing access token")
-        stage = "Gateway推論"
+            return token
+    except ClientError as exc:
+        code = exc.response["Error"]["Code"]
+        aws_id = exc.response.get("ResponseMetadata", {}).get("RequestId", "不明")
+        raise RuntimeError(f"{stage}: {code}（AWS要求ID {aws_id}）") from None
+    except Exception as exc:
+        raise RuntimeError(f"{stage}: {type(exc).__name__}") from None
+
+
+def mcp_request(client, url, headers, trace, method, params, rpc_id=None):
+    """このGatewayのJSON応答を扱う。初期化通知には応答本文がない。"""
+    payload = {"jsonrpc": "2.0", "method": method, "params": params}
+    if rpc_id is not None:
+        payload["id"] = rpc_id
+    with cloud_span("mcp." + method, trace.request_id, SpanKind.CLIENT) as current:
+        outbound = headers.copy()
+        W3C.inject(outbound)
+        XRAY.inject(outbound)
+        response = client.post(url, headers=outbound, json=payload)
+        correlate(current, trace.request_id, response)
+        response.raise_for_status()
+        if rpc_id is None:
+            return
+        body = response.json()
+        if (body.get("jsonrpc") != "2.0" or type(body.get("id")) is not int
+                or body["id"] != rpc_id or "error" in body):
+            raise ValueError()
+        result = body["result"]
+        if method == "initialize":
+            if result["protocolVersion"] != headers["MCP-Protocol-Version"]:
+                raise ValueError()
+            if session := response.headers.get("mcp-session-id"):
+                headers["Mcp-Session-Id"] = session
+            return
+        if result.get("isError", False) is not False:
+            raise ValueError()
+        item, = result["content"]
+        if item["type"] != "text":
+            raise ValueError()
+        return json.loads(item["text"])
+
+
+def credit_data(customer, trace, wat):
+    token = access_token(trace, wat, "MCP_SCOPE")
+    stage = "設定"
+    try:
+        url = (f"https://{os.environ['MCP_GATEWAY_ID']}.gateway.bedrock-agentcore."
+               f"{os.environ['AWS_REGION']}.amazonaws.com/mcp")
+        version = "2025-03-26"
+        headers = {"Authorization": "Bearer " + token, "MCP-Protocol-Version": version,
+                   "Accept": "application/json, text/event-stream"}
+        with httpx.Client(timeout=25, follow_redirects=False) as client, trace.span("credit.lookup", "TOOL"):
+            stage = "initialize"
+            mcp_request(client, url, headers, trace, stage, {
+                "protocolVersion": version, "capabilities": {},
+                "clientInfo": {"name": "risk-agent", "version": "1.0.0"}}, 1)
+            stage = "notifications/initialized"
+            mcp_request(client, url, headers, trace, stage, {})
+            stage = "tools/call"
+            record = mcp_request(client, url, headers, trace, stage, {
+                "name": "credit___get_credit_information", "arguments": {"customer_id": customer}}, 2)
+            stage = "応答検証"
+            if "error" in record:
+                code = record["error"]["code"]
+                if code in ("NOT_FOUND", "INVALID_INPUT", "INVALID_DATA", "SOURCE_UNAVAILABLE"):
+                    stage = code
+                raise ValueError()
+            years, debt, history = record["years"], record["debt_jpy"], record["grade_history"]
+            if (record["customer_id"] != customer or type(debt) is not int or debt < 0
+                    or not isinstance(years, list) or not 1 <= len(years) <= 5
+                    or not all(isinstance(row, dict) for row in years)
+                    or not isinstance(history, list)):
+                raise ValueError()
+            registered = None
+            for row in history:
+                year, grade = row["year"], row["grade"]
+                if (type(year) is not int or not isinstance(grade, str) or not grade.strip()
+                        or (registered and year <= registered["year"])):
+                    raise ValueError()
+                registered = {"year": year, "grade": grade}
+            return years, debt, registered
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"信用情報MCP {stage}: HTTP {exc.response.status_code}") from None
+    except Exception as exc:
+        raise RuntimeError(f"信用情報MCP {stage}: {type(exc).__name__}") from None
+
+
+def infer(trend, trace, wat):
+    token = access_token(trace, wat, "GATEWAY_SCOPE")
+    stage = "Gateway推論"
+    try:
+        region = os.environ["AWS_REGION"]
         model = os.environ["MODEL_ID"]
         url = (f"https://{os.environ['GATEWAY_ID']}.gateway.bedrock-agentcore."
                f"{region}.amazonaws.com/inference/model/{model}/invoke")
@@ -123,10 +215,6 @@ def infer(trend, trace, wat):
                 ("input_tokens","inputTokens"), ("output_tokens","outputTokens"),
                 ("total_tokens","totalTokens")) if v in reply.get("usage", {})}
             return text
-    except ClientError as exc:
-        code = exc.response["Error"]["Code"]
-        aws_id = exc.response.get("ResponseMetadata", {}).get("RequestId", "不明")
-        raise RuntimeError(f"{stage}: {code}（AWS要求ID {aws_id}）") from None
     except Exception as exc:
         raise RuntimeError(f"{stage}: {type(exc).__name__}") from None
 
@@ -134,12 +222,14 @@ def infer(trend, trace, wat):
 async def analyze(data, trace, wat):
     customer = data["customer_id"]
     amount = data["amount_jpy"]
-    if not isinstance(customer, str) or type(amount) is not int or amount <= 0:
+    if (not isinstance(customer, str) or not re.fullmatch(r"C[0-9]{3}", customer)
+            or type(amount) is not int or amount <= 0):
         raise ValueError()
+    years, debt, registered = await asyncio.to_thread(credit_data, customer, trace, wat)
     with (cloud_span("risk.assess", trace.request_id),
           trace.span("risk.assess", "CHAIN", inputs={"customer_id":customer, "amount_jpy":amount}) as span):
-        company = load("companies.json")[customer]
-        result = assess(company["years"], company["debt_jpy"], amount)
+        result = assess(years, debt, amount)
+        result["registered_grade"] = registered
         span["outputs"] = result.copy()
     if "hold" not in result:
         result["comment"] = await asyncio.to_thread(infer, result["trend"], trace, wat)

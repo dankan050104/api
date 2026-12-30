@@ -10,7 +10,43 @@ from botocore.exceptions import ClientError
 from risk_runtime import create_app
 
 
+# サンプル商事の直近3期。登録格付だけ意図的にBに変え、試算Cと区別する。
+KEYS = "year sales operating_profit assets equity current_assets current_liabilities debt receivables operating_cf"
+YEARS = [dict(zip(KEYS.split(), row)) for row in [
+    (2023, 400, 32, 300, 105, 150, 100, 100, 50, 30),
+    (2024, 450, 30, 340, 108, 170, 120, 130, 75, 25),
+    (2025, 504, 25, 400, 112, 200, 160, 180, 120, 20)]]
+MCP = {"MCP_GATEWAY_ID":"credit-gw", "MCP_SCOPE":"credit-scope"}
+
+
+def gateway(url, *, headers, json):
+    from json import dumps
+    req = httpx.Request("POST", url)
+    if json["method"] == "notifications/initialized":
+        return httpx.Response(202, request=req)
+    if json["method"] == "initialize":
+        result = {"protocolVersion":"2025-03-26"}
+    else:
+        cid = json["params"]["arguments"]["customer_id"]
+        record = dict(customer_id=cid, years=YEARS, debt_jpy=180000000,
+                      grade_history=[dict(year=2025, grade="B", reason="mock-private")])
+        if cid == "C005":
+            record.update(years=YEARS[-1:], grade_history=[])
+        if cid == "C999":
+            record = {"error":{"code":"NOT_FOUND"}}
+        if cid == "C003":
+            record["customer_id"] = "C001"
+        result = {"content":[{"type":"text","text":dumps(record)}]}
+    return httpx.Response(200, request=req, headers={"Mcp-Session-Id":"session"},
+                          json={"jsonrpc":"2.0","id":json["id"],"result":result})
+
+
 class RiskTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, MCP))
+        self.mcp = self.enterContext(patch("risk_runtime.httpx.Client")).return_value.__enter__.return_value.post
+        self.mcp.side_effect = gateway
+
     async def test_rpc(self):
         url = "https://example.org/"
         transport = httpx.ASGITransport(app=create_app(url))
@@ -20,7 +56,7 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, config), patch("risk_runtime.boto3.client") as aws, patch("risk_runtime.httpx.post") as post:
             identity = aws.return_value
             oauth = identity.get_resource_oauth2_token
-            oauth.return_value = {"accessToken":"mock-outbound"}
+            oauth.side_effect = lambda **kw: {"accessToken":"mock-" + kw["scopes"][0]}
             reply = {"output":{"message":{"content":[{"text":"回収条件を確認"}]}}, "stopReason":"end_turn"}
             post.return_value = httpx.Response(200, request=httpx.Request("POST",url), json=reply)
             async with httpx.AsyncClient(transport=transport, base_url=url,
@@ -41,17 +77,35 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
                     result = response["result"]["parts"][0]["data"]
                     self.assertEqual(result["request_id"],rid)
                     return result
-                self.assertIn("hold", await send("C005"))
-                self.assertIn("error", await send("C999"))
+                self.assertIn("error", await send("C００１"))
                 self.assertIn("error", await send(amount=-1))
                 self.assertIn("Workload Access Token", (await send())["error"])
                 aws.assert_not_called()
                 client.headers["X-Amz-Bedrock-AgentCore-Identity-WAT"] = "mock-wat"
                 ok = await send()
                 self.assertEqual((ok["score"],ok["grade"],ok["comment"]), (50,"C","回収条件を確認"))
-                self.assertEqual(post.call_args.kwargs["headers"]["Authorization"],"Bearer mock-outbound")
-                oauth.assert_called_once_with(workloadIdentityToken="mock-wat", resourceCredentialProviderName="test-provider",
-                                              oauth2Flow="M2M",scopes=["api://test/.default"])
+                self.assertEqual(ok["registered_grade"], {"year":2025,"grade":"B"})
+                self.assertEqual(post.call_args.kwargs["headers"]["Authorization"],"Bearer mock-api://test/.default")
+                self.assertNotIn("mock-private",str(post.call_args))
+                self.assertEqual([c.kwargs["scopes"] for c in oauth.call_args_list],
+                                 [["credit-scope"], ["api://test/.default"]])
+                init, notification, tool = self.mcp.call_args_list
+                self.assertEqual(init.kwargs["json"]["params"]["protocolVersion"],"2025-03-26")
+                self.assertNotIn("id",notification.kwargs["json"])
+                self.assertEqual(notification.kwargs["json"]["method"],"notifications/initialized")
+                self.assertEqual(tool.args[0],"https://credit-gw.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/mcp")
+                self.assertEqual(tool.kwargs["headers"]["Authorization"],"Bearer mock-credit-scope")
+                self.assertEqual(tool.kwargs["headers"]["Mcp-Session-Id"],"session")
+                self.assertEqual(tool.kwargs["json"]["params"], {
+                    "name":"credit___get_credit_information","arguments":{"customer_id":"C001"}})
+                held = await send("C005")
+                self.assertIn("hold",held)
+                self.assertIsNone(held["registered_grade"])
+                self.assertIn("NOT_FOUND",(await send("C999"))["error"])
+                self.assertIn("error",await send("C003"))
+                self.assertEqual(oauth.call_count,5)
+                post.assert_called_once()
+                oauth.reset_mock()
                 del client.headers["X-Amz-Bedrock-AgentCore-Identity-WAT"]
                 one, two = await asyncio.gather(
                     send(headers={"WorkloadAccessToken": "mock-first"}),
@@ -59,7 +113,7 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
                                   "WorkloadAccessToken": "mock-ignored"}))
                 self.assertEqual((one["score"], two["score"]), (50, 50))
                 self.assertCountEqual([c.kwargs["workloadIdentityToken"] for c in oauth.call_args_list],
-                                      ["mock-wat", "mock-first", "mock-second"])
+                                      ["mock-first", "mock-second"] * 2)
                 self.assertIn("Workload Access Token", (await send())["error"])
                 client.headers["X-Amz-Bedrock-AgentCore-Identity-WAT"] = "mock-wat"
                 post.return_value = httpx.Response(200,request=httpx.Request("POST",url),json={"stopReason":"max_tokens"})
@@ -111,7 +165,7 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
         def by_request(rid):
             return {s.name:s for s in spans if s.attributes.get("app.request_id")==rid}
         ok = by_request(normal)
-        self.assertEqual(set(ok),{"risk.analyze","risk.assess","GetResourceOauth2Token","gateway.invoke"})
+        self.assertEqual(set(ok),{"mcp.token","mcp.initialize","mcp.notifications/initialized","mcp.tools/call","risk.analyze","risk.assess","GetResourceOauth2Token","gateway.invoke"})
         root = ok["risk.analyze"]
         self.assertEqual(root.parent.span_id,int(parent.split("-")[2],16))
         gateway = ok["gateway.invoke"]
@@ -121,8 +175,49 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
         for fmt in (W3C,XRAY):
             ctx=trace.get_current_span(fmt.extract(headers)).get_span_context()
             self.assertEqual((ctx.trace_id,ctx.span_id),(root.context.trace_id,gateway.context.span_id))
-        self.assertEqual(set(by_request(held)),{"risk.analyze","risk.assess"})
+        calls = [c for c in self.mcp.call_args_list if c.kwargs["json"]["method"] == "tools/call"]
+        for fmt in (W3C, XRAY):
+            contexts = [trace.get_current_span(fmt.extract(c.kwargs["headers"])).get_span_context() for c in calls]
+            self.assertIn((root.context.trace_id,ok["mcp.tools/call"].context.span_id),
+                          [(c.trace_id,c.span_id) for c in contexts])
+        self.assertEqual(set(by_request(held)),{"mcp.token","mcp.initialize","mcp.notifications/initialized","mcp.tools/call","risk.analyze","risk.assess"})
         self.assertNotEqual(by_request(held)["risk.analyze"].context.trace_id,root.context.trace_id)
         self.assertEqual(by_request(failed)["risk.analyze"].parent.span_id,gateway.context.span_id)
         self.assertFalse(by_request(failed)["gateway.invoke"].status.is_ok)
         self.assertNotIn("mock-",logs.getvalue()+"".join(s.to_json() for s in spans))
+
+    async def test_mcp_errors(self):
+        from risk_runtime import analyze, LoanTrace
+        data = {"customer_id":"C001","amount_jpy":30000000}
+        with (patch.dict(os.environ,AWS_REGION="ap-northeast-1"),
+              patch("risk_runtime.access_token",return_value="mock-token") as token,
+              patch("risk_runtime.infer") as infer):
+            for fault in ("http","timeout","version","rpc","tool","json","id"):
+                def broken(*args, **kwargs):
+                    response = gateway(*args, **kwargs)
+                    if fault == "version":
+                        return httpx.Response(200,request=response.request,json={
+                            "jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"}})
+                    if kwargs["json"]["method"] != "tools/call":
+                        return response
+                    if fault == "timeout":
+                        raise httpx.ReadTimeout("mock-secret")
+                    if fault == "http":
+                        return httpx.Response(403,request=response.request)
+                    body = response.json()
+                    if fault == "rpc":
+                        body["error"] = {"message":"mock-secret"}
+                    if fault == "tool":
+                        body["result"]["isError"] = True
+                    if fault == "json":
+                        body["result"]["content"][0]["text"] = "mock-secret"
+                    if fault == "id":
+                        body["id"] = 99
+                    return httpx.Response(200,request=response.request,json=body)
+                self.mcp.side_effect = broken
+                with self.subTest(fault=fault), self.assertRaises(RuntimeError) as caught:
+                    await analyze(data, LoanTrace("rid",False),"mock-wat")
+                self.assertNotIn("mock-",str(caught.exception))
+                self.assertEqual(token.call_count,1)
+                token.reset_mock()
+                infer.assert_not_called()

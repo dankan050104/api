@@ -3,7 +3,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY deploy/risk/requirements.lock /app/
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.lock
-COPY src/agent_lab/risk_runtime.py src/agent_lab/loan_domain.py src/agent_lab/loan_trace.py src/agent_lab/companies.json /app/
+COPY src/agent_lab/risk_runtime.py src/agent_lab/loan_domain.py src/agent_lab/loan_trace.py /app/
 USER 10001:10001
 EXPOSE 9000
 ENV AGENT_OBSERVABILITY_ENABLED=true OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED=false
