@@ -3,6 +3,13 @@ import asyncio
 import json
 import os
 import uuid
+from contextlib import contextmanager, suppress
+
+from opentelemetry import trace as otel
+from opentelemetry.context import Context
+from opentelemetry.propagators.aws import AwsXRayPropagator
+from opentelemetry.trace import SpanKind, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 import boto3
 import httpx
@@ -21,6 +28,51 @@ from loan_domain import assess, load
 from loan_trace import LoanTrace
 
 
+W3C = TraceContextTextMapPropagator()
+XRAY = AwsXRayPropagator()
+
+
+def inbound_context(headers):
+    """受信した親だけを抽出する。別要求やbaggageは引き継がない。"""
+    ctx = W3C.extract({"traceparent": headers.get("traceparent", "")}, context=Context())
+    if otel.get_current_span(ctx).get_span_context().is_valid:
+        return ctx
+    return XRAY.extract({"X-Amzn-Trace-Id": headers.get("x-amzn-trace-id", "")}, context=Context())
+
+
+@contextmanager
+def cloud_span(name, request_id, kind=SpanKind.INTERNAL, parent=None):
+    # 例外の本文やスタックには認証情報が含まれ得るため型だけを残す。
+    with otel.get_tracer("loan.risk").start_as_current_span(
+        name, kind=kind, context=parent, attributes={"app.request_id":request_id},
+        record_exception=False, set_status_on_exception=False
+    ) as current:
+        try:
+            yield current
+        except BaseException as exc:
+            current.set_status(StatusCode.ERROR)
+            current.set_attribute("error.type",type(exc).__name__)
+            raise
+
+
+def correlate(current, request_id, response=None):
+    """標準ログに照合キーのみを送る。ログ障害で推論結果を失わない。"""
+    with suppress(Exception):
+        ctx = current.get_span_context()
+        if not ctx.is_valid:
+            return
+        fields = dict(request_id=request_id, trace_id=format(ctx.trace_id,"032x"),
+                      span_id=format(ctx.span_id,"016x"), event="risk.accepted")
+        if response is not None:
+            ids = response.headers.get_list("x-amzn-requestid", split_commas=True)
+            fields.update(event="gateway.response", gateway_request_ids=ids,
+                          http_status=response.status_code)
+            if ids:
+                current.set_attribute("gateway.request_ids",ids)
+            current.set_attribute("http.response.status_code",response.status_code)
+        print(json.dumps(fields),flush=True)
+
+
 def infer(trend, trace, wat):
     """RuntimeのAWS資格情報でIdentityを呼び、出口専用のJWTを取得する。"""
     if not wat or not wat.strip():
@@ -32,7 +84,7 @@ def infer(trend, trace, wat):
                                 config=Config(connect_timeout=5, read_timeout=25,
                                               retries={"total_max_attempts": 1}))
         stage = "GetResourceOauth2Token"
-        with trace.span(stage, "TOOL"):
+        with cloud_span(stage, trace.request_id, SpanKind.CLIENT), trace.span(stage, "TOOL"):
             token = identity.get_resource_oauth2_token(
                 workloadIdentityToken=wat, resourceCredentialProviderName=os.environ["OAUTH_PROVIDER"],
                 oauth2Flow="M2M", scopes=[os.environ["GATEWAY_SCOPE"]]).get("accessToken")
@@ -47,9 +99,14 @@ def infer(trend, trace, wat):
         body = {"messages": [{"role": "user", "content": [
             {"text": prompt + json.dumps(trend, ensure_ascii=False)}]}],
             "inferenceConfig": {"temperature": 0, "maxTokens": 1024}}
-        with trace.span("bedrock.invoke", "LLM", inputs=body, model=model) as span:
-            response = httpx.post(url, headers={"Authorization": "Bearer " + token},
+        with (cloud_span("gateway.invoke", trace.request_id, SpanKind.CLIENT) as current,
+              trace.span("bedrock.invoke", "LLM", inputs=body, model=model) as span):
+            headers = {"Authorization": "Bearer " + token}
+            W3C.inject(headers)
+            XRAY.inject(headers)
+            response = httpx.post(url, headers=headers,
                                   json=body, timeout=75, follow_redirects=False)
+            correlate(current, trace.request_id, response)
             attrs = span.setdefault("attributes", {})
             attrs["aws.request.id"] = response.headers.get("x-amzn-requestid", "")
             stage = f"Gateway HTTP {response.status_code} 要求ID {attrs['aws.request.id']}"
@@ -79,7 +136,8 @@ async def analyze(data, trace, wat):
     amount = data["amount_jpy"]
     if not isinstance(customer, str) or type(amount) is not int or amount <= 0:
         raise ValueError()
-    with trace.span("risk.assess", "CHAIN", inputs={"customer_id":customer, "amount_jpy":amount}) as span:
+    with (cloud_span("risk.assess", trace.request_id),
+          trace.span("risk.assess", "CHAIN", inputs={"customer_id":customer, "amount_jpy":amount}) as span):
         company = load("companies.json")[customer]
         result = assess(company["years"], company["debt_jpy"], amount)
         span["outputs"] = result.copy()
@@ -100,10 +158,11 @@ class RiskExecutor(AgentExecutor):
             trace = LoanTrace(request_id, (msg.metadata or {}).get("collect") is True)
             if trace.enabled:
                 metadata["spans"] = trace.roots
-            with trace.span("信用リスク分析", "AGENT", inputs={"request_id":request_id}) as span:
-                # A2A SDK stores lower-case HTTP headers per call. Follow AgentCore SDK precedence.
-                call = context.call_context
-                headers = call.state.get("headers", {}) if call else {}
+            call = context.call_context
+            headers = call.state.get("headers", {}) if call else {}
+            with (cloud_span("risk.analyze", request_id, SpanKind.SERVER, inbound_context(headers)) as root,
+                  trace.span("信用リスク分析", "AGENT", inputs={"request_id":request_id}) as span):
+                correlate(root, request_id)
                 wat = headers.get("x-amz-bedrock-agentcore-identity-wat") or headers.get("workloadaccesstoken")
                 result = await analyze(data, trace, wat)
                 span["outputs"] = result

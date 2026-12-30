@@ -68,3 +68,61 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("AccessDenied",(await send())["error"])
                 self.assertEqual(post.call_count, 4)
                 identity.get_workload_access_token.assert_not_called()
+
+    async def test_cloudwatch(self):
+        import io
+        from contextlib import redirect_stdout
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        from risk_runtime import XRAY, W3C
+        exporter = InMemorySpanExporter()
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        self.addCleanup(provider.shutdown)
+        config = dict(AWS_REGION="ap-northeast-1", OAUTH_PROVIDER="provider",
+                      GATEWAY_SCOPE="scope", GATEWAY_ID="gw", MODEL_ID="model")
+        url = "https://example.org/"
+        logs = io.StringIO()
+        parent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01"
+        async def send(customer, headers):
+            rid = str(uuid.uuid4())
+            msg = dict(role="user", kind="message", messageId=rid, parts=[dict(kind="data",
+                       data=dict(customer_id=customer,amount_jpy=30000000,request_id=rid))])
+            rpc = dict(jsonrpc="2.0",method="message/send",id=rid,params={"message":msg})
+            response = (await client.post("/",json=rpc,headers=headers)).json()
+            self.assertNotIn("spans",response["result"].get("metadata") or {})
+            return rid
+        with (patch.dict(os.environ,config), patch("risk_runtime.otel.get_tracer",provider.get_tracer),
+              patch("risk_runtime.boto3.client") as aws, patch("risk_runtime.httpx.post") as post,
+              redirect_stdout(logs)):
+            aws.return_value.get_resource_oauth2_token.return_value={"accessToken":"mock-token"}
+            post.return_value=httpx.Response(200,request=httpx.Request("POST",url),
+                headers={"x-amzn-requestid":"first, second"},
+                json={"output":{"message":{"content":[{"text":"mock-body"}]}},"stopReason":"end_turn"})
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(url)),
+                    base_url=url, headers={"WorkloadAccessToken":"mock-wat"}) as client:
+                normal, held = await asyncio.gather(send("C001",{"traceparent":parent}),send("C005",{}))
+                headers = post.call_args.kwargs["headers"]
+                post.assert_called_once()
+                post.return_value=httpx.Response(503,request=httpx.Request("POST",url))
+                failed = await send("C001", {"X-Amzn-Trace-Id":headers["X-Amzn-Trace-Id"]})
+        spans = exporter.get_finished_spans()
+        def by_request(rid):
+            return {s.name:s for s in spans if s.attributes.get("app.request_id")==rid}
+        ok = by_request(normal)
+        self.assertEqual(set(ok),{"risk.analyze","risk.assess","GetResourceOauth2Token","gateway.invoke"})
+        root = ok["risk.analyze"]
+        self.assertEqual(root.parent.span_id,int(parent.split("-")[2],16))
+        gateway = ok["gateway.invoke"]
+        self.assertEqual(gateway.parent.span_id,root.context.span_id)
+        self.assertEqual(gateway.attributes["gateway.request_ids"],("first","second"))
+        from opentelemetry import trace
+        for fmt in (W3C,XRAY):
+            ctx=trace.get_current_span(fmt.extract(headers)).get_span_context()
+            self.assertEqual((ctx.trace_id,ctx.span_id),(root.context.trace_id,gateway.context.span_id))
+        self.assertEqual(set(by_request(held)),{"risk.analyze","risk.assess"})
+        self.assertNotEqual(by_request(held)["risk.analyze"].context.trace_id,root.context.trace_id)
+        self.assertEqual(by_request(failed)["risk.analyze"].parent.span_id,gateway.context.span_id)
+        self.assertFalse(by_request(failed)["gateway.invoke"].status.is_ok)
+        self.assertNotIn("mock-",logs.getvalue()+"".join(s.to_json() for s in spans))
