@@ -1,0 +1,42 @@
+[
+  {
+    "employee_id": "U001",
+    "name": "田中",
+    "branch_id": "B001",
+    "role": "担当者",
+    "tid": null,
+    "oid": null
+  },
+  {
+    "employee_id": "U002",
+    "name": "鈴木",
+    "branch_id": "B001",
+    "role": "担当者",
+    "tid": null,
+    "oid": null
+  },
+  {
+    "employee_id": "U003",
+    "name": "佐藤",
+    "branch_id": "B001",
+    "role": "支店長",
+    "tid": null,
+    "oid": null
+  },
+  {
+    "employee_id": "U004",
+    "name": "山田",
+    "branch_id": "B002",
+    "role": "担当者",
+    "tid": null,
+    "oid": null
+  },
+  {
+    "employee_id": "U005",
+    "name": "高橋",
+    "branch_id": "B002",
+    "role": "支店長",
+    "tid": null,
+    "oid": null
+  }
+]

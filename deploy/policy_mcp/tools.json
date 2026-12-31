@@ -1,0 +1,15 @@
+[
+  {
+    "name": "search_loan_policy",
+    "description": "法人追加融資の現行規程を意味検索し、原文・版・施行日・S3出典・スコアを最大3件返します。候補の関連性と根拠を確認し、不足時は判断を保留してください。融資可否の判定や過去版の復元は行いません。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "product": {"type": "string", "description": "法人追加融資 のみ"},
+        "as_of": {"type": "string", "description": "適用日（YYYY-MM-DD）。施行前の候補を除きます。"},
+        "topic": {"type": "string", "description": "一般的な照会テーマ（1〜500文字）。例：返済計画書の徴求条件と決裁権限。顧客情報・個社の格付・希望額は含めないでください。"}
+      },
+      "required": ["product", "as_of", "topic"]
+    }
+  }
+]

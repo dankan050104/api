@@ -1,0 +1,13 @@
+[
+  {
+    "name": "get_credit_information",
+    "description": "顧客IDで1社の信用情報と借入合計を照会します。格付の試算は行いません。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "customer_id": {"type": "string", "description": "Cと半角数字3桁。例 C001"}
+      },
+      "required": ["customer_id"]
+    }
+  }
+]

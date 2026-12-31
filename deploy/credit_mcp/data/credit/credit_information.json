@@ -1,0 +1,1320 @@
+{
+  "C001": {
+    "years": [
+      {
+        "sales": 320,
+        "operating_profit": 30,
+        "assets": 250,
+        "equity": 90,
+        "current_assets": 120,
+        "current_liabilities": 70,
+        "debt": 70,
+        "receivables": 30,
+        "operating_cf": 35,
+        "year": 2021,
+        "ordinary_profit": 28,
+        "net_income": 20,
+        "inventory": 25
+      },
+      {
+        "sales": 360,
+        "operating_profit": 32,
+        "assets": 280,
+        "equity": 97,
+        "current_assets": 135,
+        "current_liabilities": 80,
+        "debt": 90,
+        "receivables": 38,
+        "operating_cf": 33,
+        "year": 2022,
+        "ordinary_profit": 29,
+        "net_income": 20,
+        "inventory": 30
+      },
+      {
+        "year": 2023,
+        "sales": 400,
+        "operating_profit": 32,
+        "assets": 300,
+        "equity": 105,
+        "current_assets": 150,
+        "current_liabilities": 100,
+        "debt": 100,
+        "receivables": 50,
+        "operating_cf": 30,
+        "ordinary_profit": 28,
+        "net_income": 20,
+        "inventory": 35
+      },
+      {
+        "year": 2024,
+        "sales": 450,
+        "operating_profit": 30,
+        "assets": 340,
+        "equity": 108,
+        "current_assets": 170,
+        "current_liabilities": 120,
+        "debt": 130,
+        "receivables": 75,
+        "operating_cf": 25,
+        "ordinary_profit": 25,
+        "net_income": 18,
+        "inventory": 40
+      },
+      {
+        "year": 2025,
+        "sales": 504,
+        "operating_profit": 25,
+        "assets": 400,
+        "equity": 112,
+        "current_assets": 200,
+        "current_liabilities": 160,
+        "debt": 180,
+        "receivables": 120,
+        "operating_cf": 20,
+        "ordinary_profit": 18,
+        "net_income": 13,
+        "inventory": 45
+      }
+    ],
+    "loans": [
+      {
+        "loan_id": "L1",
+        "lender": "当行",
+        "type": "証書貸付",
+        "balance_jpy": 80000000,
+        "annual_rate_pct": 1.5,
+        "maturity": "2030-03-31",
+        "purpose": "設備"
+      },
+      {
+        "loan_id": "L2",
+        "lender": "当行",
+        "type": "短期貸付",
+        "balance_jpy": 40000000,
+        "annual_rate_pct": 1.8,
+        "maturity": "2027-03-31",
+        "purpose": "運転"
+      },
+      {
+        "loan_id": "L3",
+        "lender": "他行A",
+        "type": "証書貸付",
+        "balance_jpy": 40000000,
+        "annual_rate_pct": 2,
+        "maturity": "2029-09-30",
+        "purpose": "設備"
+      },
+      {
+        "loan_id": "L4",
+        "lender": "他行B",
+        "type": "短期貸付",
+        "balance_jpy": 20000000,
+        "annual_rate_pct": 2.3,
+        "maturity": "2027-02-28",
+        "purpose": "運転"
+      }
+    ],
+    "deposit_history": [
+      {
+        "month": "2026-01",
+        "inflow_jpy": 41000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 64000000
+      },
+      {
+        "month": "2026-02",
+        "inflow_jpy": 39000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 63000000
+      },
+      {
+        "month": "2026-03",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 41000000,
+        "closing_jpy": 65000000
+      },
+      {
+        "month": "2026-04",
+        "inflow_jpy": 45000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 62000000
+      },
+      {
+        "month": "2026-05",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 41000000,
+        "closing_jpy": 63000000
+      },
+      {
+        "month": "2026-06",
+        "inflow_jpy": 40000000,
+        "outflow_jpy": 42000000,
+        "closing_jpy": 61000000
+      },
+      {
+        "month": "2026-07",
+        "inflow_jpy": 45000000,
+        "outflow_jpy": 43000000,
+        "closing_jpy": 63000000
+      },
+      {
+        "month": "2026-08",
+        "inflow_jpy": 48000000,
+        "outflow_jpy": 47000000,
+        "closing_jpy": 64000000
+      },
+      {
+        "month": "2026-09",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 46000000,
+        "closing_jpy": 60000000
+      },
+      {
+        "month": "2026-10",
+        "inflow_jpy": 46000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 58000000
+      },
+      {
+        "month": "2026-11",
+        "inflow_jpy": 44000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 54000000
+      },
+      {
+        "month": "2026-12",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 49000000,
+        "closing_jpy": 48000000
+      }
+    ],
+    "repayment_history": [
+      {
+        "loan_id": "L1",
+        "due_date": "2026-01-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-02-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-03-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-04-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-05-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-06-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-07-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-08-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-09-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-10-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-11-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-12-20",
+        "due_jpy": 2000000,
+        "paid_jpy": 2000000,
+        "days_overdue": 0
+      }
+    ],
+    "grade_history": [
+      {
+        "year": 2021,
+        "grade": "A",
+        "reason": "返済余力良好"
+      },
+      {
+        "year": 2022,
+        "grade": "A",
+        "reason": "業績安定"
+      },
+      {
+        "year": 2023,
+        "grade": "B",
+        "reason": "借入増加"
+      },
+      {
+        "year": 2024,
+        "grade": "B",
+        "reason": "売掛金増加"
+      },
+      {
+        "year": 2025,
+        "grade": "C",
+        "reason": "営業CF低下"
+      }
+    ],
+    "collateral": {
+      "asset": "本社土地・建物",
+      "valuation_jpy": 70000000,
+      "guarantee": "代表者保証"
+    },
+    "credit_limit": {
+      "limit_jpy": 150000000,
+      "used_jpy": 120000000
+    },
+    "credit_alerts": [
+      "売掛金回収長期化",
+      "預金残高の連続減少"
+    ]
+  },
+  "C002": {
+    "years": [
+      {
+        "sales": 395,
+        "operating_profit": 42,
+        "assets": 265,
+        "equity": 123,
+        "current_assets": 145,
+        "current_liabilities": 77,
+        "debt": 48,
+        "receivables": 33,
+        "operating_cf": 41,
+        "year": 2021,
+        "ordinary_profit": 41,
+        "net_income": 29,
+        "inventory": 25
+      },
+      {
+        "sales": 438,
+        "operating_profit": 48,
+        "assets": 284,
+        "equity": 138,
+        "current_assets": 160,
+        "current_liabilities": 78,
+        "debt": 41,
+        "receivables": 36,
+        "operating_cf": 45,
+        "year": 2022,
+        "ordinary_profit": 47,
+        "net_income": 33,
+        "inventory": 30
+      },
+      {
+        "year": 2023,
+        "sales": 480,
+        "operating_profit": 54,
+        "assets": 310,
+        "equity": 155,
+        "current_assets": 170,
+        "current_liabilities": 80,
+        "debt": 50,
+        "receivables": 36,
+        "operating_cf": 48,
+        "ordinary_profit": 53,
+        "net_income": 37,
+        "inventory": 35
+      },
+      {
+        "year": 2024,
+        "sales": 540,
+        "operating_profit": 65,
+        "assets": 335,
+        "equity": 180,
+        "current_assets": 185,
+        "current_liabilities": 85,
+        "debt": 40,
+        "receivables": 38,
+        "operating_cf": 52,
+        "ordinary_profit": 64,
+        "net_income": 45,
+        "inventory": 40
+      },
+      {
+        "year": 2025,
+        "sales": 600,
+        "operating_profit": 72,
+        "assets": 360,
+        "equity": 200,
+        "current_assets": 200,
+        "current_liabilities": 90,
+        "debt": 30,
+        "receivables": 40,
+        "operating_cf": 60,
+        "ordinary_profit": 72,
+        "net_income": 50,
+        "inventory": 45
+      }
+    ],
+    "loans": [
+      {
+        "loan_id": "L1",
+        "lender": "当行",
+        "type": "証書貸付",
+        "balance_jpy": 30000000,
+        "annual_rate_pct": 1.1,
+        "maturity": "2031-06-30",
+        "purpose": "設備"
+      }
+    ],
+    "deposit_history": [
+      {
+        "month": "2026-01",
+        "inflow_jpy": 49000000,
+        "outflow_jpy": 47000000,
+        "closing_jpy": 61000000
+      },
+      {
+        "month": "2026-02",
+        "inflow_jpy": 50000000,
+        "outflow_jpy": 46000000,
+        "closing_jpy": 65000000
+      },
+      {
+        "month": "2026-03",
+        "inflow_jpy": 48000000,
+        "outflow_jpy": 45000000,
+        "closing_jpy": 68000000
+      },
+      {
+        "month": "2026-04",
+        "inflow_jpy": 49000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 69000000
+      },
+      {
+        "month": "2026-05",
+        "inflow_jpy": 50000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 71000000
+      },
+      {
+        "month": "2026-06",
+        "inflow_jpy": 48000000,
+        "outflow_jpy": 44000000,
+        "closing_jpy": 75000000
+      },
+      {
+        "month": "2026-07",
+        "inflow_jpy": 49000000,
+        "outflow_jpy": 44000000,
+        "closing_jpy": 80000000
+      },
+      {
+        "month": "2026-08",
+        "inflow_jpy": 50000000,
+        "outflow_jpy": 49000000,
+        "closing_jpy": 81000000
+      },
+      {
+        "month": "2026-09",
+        "inflow_jpy": 48000000,
+        "outflow_jpy": 46000000,
+        "closing_jpy": 83000000
+      },
+      {
+        "month": "2026-10",
+        "inflow_jpy": 49000000,
+        "outflow_jpy": 46000000,
+        "closing_jpy": 86000000
+      },
+      {
+        "month": "2026-11",
+        "inflow_jpy": 50000000,
+        "outflow_jpy": 48000000,
+        "closing_jpy": 88000000
+      },
+      {
+        "month": "2026-12",
+        "inflow_jpy": 48000000,
+        "outflow_jpy": 44000000,
+        "closing_jpy": 92000000
+      }
+    ],
+    "repayment_history": [
+      {
+        "loan_id": "L1",
+        "due_date": "2026-01-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-02-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-03-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-04-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-05-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-06-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-07-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-08-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-09-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-10-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-11-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-12-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      }
+    ],
+    "grade_history": [
+      {
+        "year": 2021,
+        "grade": "B",
+        "reason": "受注安定"
+      },
+      {
+        "year": 2022,
+        "grade": "B",
+        "reason": "増収"
+      },
+      {
+        "year": 2023,
+        "grade": "A",
+        "reason": "利益率改善"
+      },
+      {
+        "year": 2024,
+        "grade": "A",
+        "reason": "借入圧縮"
+      },
+      {
+        "year": 2025,
+        "grade": "A",
+        "reason": "高収益維持"
+      }
+    ],
+    "collateral": {
+      "asset": "工場",
+      "valuation_jpy": 85000000,
+      "guarantee": "なし"
+    },
+    "credit_limit": {
+      "limit_jpy": 100000000,
+      "used_jpy": 30000000
+    },
+    "credit_alerts": []
+  },
+  "C003": {
+    "years": [
+      {
+        "sales": 430,
+        "operating_profit": 27,
+        "assets": 310,
+        "equity": 90,
+        "current_assets": 118,
+        "current_liabilities": 91,
+        "debt": 120,
+        "receivables": 55,
+        "operating_cf": 25,
+        "year": 2021,
+        "ordinary_profit": 24,
+        "net_income": 17,
+        "inventory": 25
+      },
+      {
+        "sales": 460,
+        "operating_profit": 31,
+        "assets": 330,
+        "equity": 100,
+        "current_assets": 125,
+        "current_liabilities": 95,
+        "debt": 135,
+        "receivables": 59,
+        "operating_cf": 28,
+        "year": 2022,
+        "ordinary_profit": 28,
+        "net_income": 20,
+        "inventory": 30
+      },
+      {
+        "year": 2023,
+        "sales": 480,
+        "operating_profit": 34,
+        "assets": 350,
+        "equity": 110,
+        "current_assets": 120,
+        "current_liabilities": 90,
+        "debt": 100,
+        "receivables": 60,
+        "operating_cf": 32,
+        "ordinary_profit": 32,
+        "net_income": 22,
+        "inventory": 35
+      },
+      {
+        "year": 2024,
+        "sales": 490,
+        "operating_profit": 35,
+        "assets": 380,
+        "equity": 115,
+        "current_assets": 125,
+        "current_liabilities": 95,
+        "debt": 130,
+        "receivables": 65,
+        "operating_cf": 31,
+        "ordinary_profit": 32,
+        "net_income": 22,
+        "inventory": 35
+      },
+      {
+        "year": 2025,
+        "sales": 500,
+        "operating_profit": 35,
+        "assets": 400,
+        "equity": 120,
+        "current_assets": 130,
+        "current_liabilities": 100,
+        "debt": 150,
+        "receivables": 70,
+        "operating_cf": 30,
+        "ordinary_profit": 32,
+        "net_income": 22,
+        "inventory": 35
+      }
+    ],
+    "loans": [
+      {
+        "loan_id": "L1",
+        "lender": "当行",
+        "type": "短期貸付",
+        "balance_jpy": 60000000,
+        "annual_rate_pct": 1.7,
+        "maturity": "2027-03-31",
+        "purpose": "運転"
+      },
+      {
+        "loan_id": "L2",
+        "lender": "他行A",
+        "type": "短期貸付",
+        "balance_jpy": 50000000,
+        "annual_rate_pct": 2.1,
+        "maturity": "2027-03-15",
+        "purpose": "運転"
+      },
+      {
+        "loan_id": "L3",
+        "lender": "当行",
+        "type": "証書貸付",
+        "balance_jpy": 40000000,
+        "annual_rate_pct": 1.6,
+        "maturity": "2030-06-30",
+        "purpose": "車両"
+      }
+    ],
+    "deposit_history": [
+      {
+        "month": "2026-01",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 41000000,
+        "closing_jpy": 34000000
+      },
+      {
+        "month": "2026-02",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 45000000,
+        "closing_jpy": 32000000
+      },
+      {
+        "month": "2026-03",
+        "inflow_jpy": 41000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 33000000
+      },
+      {
+        "month": "2026-04",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 35000000
+      },
+      {
+        "month": "2026-05",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 44000000,
+        "closing_jpy": 34000000
+      },
+      {
+        "month": "2026-06",
+        "inflow_jpy": 41000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 35000000
+      },
+      {
+        "month": "2026-07",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 42000000,
+        "closing_jpy": 35000000
+      },
+      {
+        "month": "2026-08",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 44000000,
+        "closing_jpy": 34000000
+      },
+      {
+        "month": "2026-09",
+        "inflow_jpy": 41000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 35000000
+      },
+      {
+        "month": "2026-10",
+        "inflow_jpy": 42000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 37000000
+      },
+      {
+        "month": "2026-11",
+        "inflow_jpy": 43000000,
+        "outflow_jpy": 46000000,
+        "closing_jpy": 34000000
+      },
+      {
+        "month": "2026-12",
+        "inflow_jpy": 41000000,
+        "outflow_jpy": 40000000,
+        "closing_jpy": 35000000
+      }
+    ],
+    "repayment_history": [
+      {
+        "loan_id": "L3",
+        "due_date": "2026-01-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-02-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-03-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-04-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-05-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-06-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-07-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-08-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-09-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-10-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-11-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L3",
+        "due_date": "2026-12-20",
+        "due_jpy": 1000000,
+        "paid_jpy": 1000000,
+        "days_overdue": 0
+      }
+    ],
+    "grade_history": [
+      {
+        "year": 2021,
+        "grade": "B",
+        "reason": "安定稼働"
+      },
+      {
+        "year": 2022,
+        "grade": "B",
+        "reason": "車両更新"
+      },
+      {
+        "year": 2023,
+        "grade": "B",
+        "reason": "売上増加"
+      },
+      {
+        "year": 2024,
+        "grade": "B",
+        "reason": "利益率横ばい"
+      },
+      {
+        "year": 2025,
+        "grade": "B",
+        "reason": "短期返済集中"
+      }
+    ],
+    "collateral": {
+      "asset": "物流倉庫",
+      "valuation_jpy": 62000000,
+      "guarantee": "なし"
+    },
+    "credit_limit": {
+      "limit_jpy": 130000000,
+      "used_jpy": 100000000
+    },
+    "credit_alerts": [
+      "2027年3月に返済期限が集中"
+    ]
+  },
+  "C004": {
+    "years": [
+      {
+        "sales": 455,
+        "operating_profit": 19,
+        "assets": 390,
+        "equity": 76,
+        "current_assets": 145,
+        "current_liabilities": 120,
+        "debt": 190,
+        "receivables": 61,
+        "operating_cf": 25,
+        "year": 2021,
+        "ordinary_profit": 15,
+        "net_income": 10,
+        "inventory": 25
+      },
+      {
+        "sales": 445,
+        "operating_profit": 14,
+        "assets": 390,
+        "equity": 72,
+        "current_assets": 142,
+        "current_liabilities": 123,
+        "debt": 200,
+        "receivables": 72,
+        "operating_cf": 22,
+        "year": 2022,
+        "ordinary_profit": 9,
+        "net_income": 6,
+        "inventory": 30
+      },
+      {
+        "year": 2023,
+        "sales": 420,
+        "operating_profit": 8,
+        "assets": 380,
+        "equity": 60,
+        "current_assets": 160,
+        "current_liabilities": 150,
+        "debt": 230,
+        "receivables": 90,
+        "operating_cf": 18,
+        "ordinary_profit": 3,
+        "net_income": 2,
+        "inventory": 35
+      },
+      {
+        "year": 2024,
+        "sales": 390,
+        "operating_profit": -5,
+        "assets": 370,
+        "equity": 48,
+        "current_assets": 140,
+        "current_liabilities": 165,
+        "debt": 250,
+        "receivables": 105,
+        "operating_cf": 12,
+        "ordinary_profit": -11,
+        "net_income": -11,
+        "inventory": 22
+      },
+      {
+        "year": 2025,
+        "sales": 360,
+        "operating_profit": -12,
+        "assets": 360,
+        "equity": 36,
+        "current_assets": 120,
+        "current_liabilities": 180,
+        "debt": 280,
+        "receivables": 110,
+        "operating_cf": 8,
+        "ordinary_profit": -19,
+        "net_income": -19,
+        "inventory": 10
+      }
+    ],
+    "loans": [
+      {
+        "loan_id": "L1",
+        "lender": "当行",
+        "type": "証書貸付",
+        "balance_jpy": 160000000,
+        "annual_rate_pct": 2.8,
+        "maturity": "2031-03-31",
+        "purpose": "設備"
+      },
+      {
+        "loan_id": "L2",
+        "lender": "他行A",
+        "type": "証書貸付",
+        "balance_jpy": 120000000,
+        "annual_rate_pct": 3.2,
+        "maturity": "2028-09-30",
+        "purpose": "運転"
+      }
+    ],
+    "deposit_history": [
+      {
+        "month": "2026-01",
+        "inflow_jpy": 30000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 25000000
+      },
+      {
+        "month": "2026-02",
+        "inflow_jpy": 31000000,
+        "outflow_jpy": 30000000,
+        "closing_jpy": 26000000
+      },
+      {
+        "month": "2026-03",
+        "inflow_jpy": 29000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 24000000
+      },
+      {
+        "month": "2026-04",
+        "inflow_jpy": 30000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 23000000
+      },
+      {
+        "month": "2026-05",
+        "inflow_jpy": 31000000,
+        "outflow_jpy": 32000000,
+        "closing_jpy": 22000000
+      },
+      {
+        "month": "2026-06",
+        "inflow_jpy": 29000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 20000000
+      },
+      {
+        "month": "2026-07",
+        "inflow_jpy": 30000000,
+        "outflow_jpy": 30000000,
+        "closing_jpy": 20000000
+      },
+      {
+        "month": "2026-08",
+        "inflow_jpy": 31000000,
+        "outflow_jpy": 32000000,
+        "closing_jpy": 19000000
+      },
+      {
+        "month": "2026-09",
+        "inflow_jpy": 29000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 17000000
+      },
+      {
+        "month": "2026-10",
+        "inflow_jpy": 30000000,
+        "outflow_jpy": 31000000,
+        "closing_jpy": 16000000
+      },
+      {
+        "month": "2026-11",
+        "inflow_jpy": 31000000,
+        "outflow_jpy": 36000000,
+        "closing_jpy": 11000000
+      },
+      {
+        "month": "2026-12",
+        "inflow_jpy": 29000000,
+        "outflow_jpy": 32000000,
+        "closing_jpy": 8000000
+      }
+    ],
+    "repayment_history": [
+      {
+        "loan_id": "L1",
+        "due_date": "2026-01-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-02-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-03-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-04-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-05-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-06-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-07-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-08-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-09-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-10-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 3000000,
+        "days_overdue": 0
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-11-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 0,
+        "days_overdue": 41
+      },
+      {
+        "loan_id": "L1",
+        "due_date": "2026-12-20",
+        "due_jpy": 3000000,
+        "paid_jpy": 0,
+        "days_overdue": 11
+      }
+    ],
+    "grade_history": [
+      {
+        "year": 2021,
+        "grade": "B",
+        "reason": "受注堅調"
+      },
+      {
+        "year": 2022,
+        "grade": "B",
+        "reason": "粗利低下"
+      },
+      {
+        "year": 2023,
+        "grade": "C",
+        "reason": "採算悪化"
+      },
+      {
+        "year": 2024,
+        "grade": "C",
+        "reason": "営業赤字"
+      },
+      {
+        "year": 2025,
+        "grade": "D",
+        "reason": "赤字継続"
+      }
+    ],
+    "collateral": {
+      "asset": "事業所",
+      "valuation_jpy": 80000000,
+      "guarantee": "代表者保証"
+    },
+    "credit_limit": {
+      "limit_jpy": 160000000,
+      "used_jpy": 160000000
+    },
+    "credit_alerts": [
+      "返済条件変更歴あり",
+      "返済遅延あり"
+    ]
+  },
+  "C005": {
+    "years": [
+      {
+        "year": 2025,
+        "sales": 25,
+        "operating_profit": 1,
+        "assets": 30,
+        "equity": 22,
+        "current_assets": 20,
+        "current_liabilities": 8,
+        "debt": 0,
+        "receivables": 6,
+        "operating_cf": 2,
+        "ordinary_profit": 1,
+        "net_income": 1,
+        "inventory": 12
+      }
+    ],
+    "loans": [],
+    "deposit_history": [
+      {
+        "month": "2026-01",
+        "inflow_jpy": 3000000,
+        "outflow_jpy": 2000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-02",
+        "inflow_jpy": 4000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-03",
+        "inflow_jpy": 2000000,
+        "outflow_jpy": 2000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-04",
+        "inflow_jpy": 3000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 13000000
+      },
+      {
+        "month": "2026-05",
+        "inflow_jpy": 4000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 13000000
+      },
+      {
+        "month": "2026-06",
+        "inflow_jpy": 2000000,
+        "outflow_jpy": 1000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-07",
+        "inflow_jpy": 3000000,
+        "outflow_jpy": 2000000,
+        "closing_jpy": 15000000
+      },
+      {
+        "month": "2026-08",
+        "inflow_jpy": 4000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 15000000
+      },
+      {
+        "month": "2026-09",
+        "inflow_jpy": 2000000,
+        "outflow_jpy": 2000000,
+        "closing_jpy": 15000000
+      },
+      {
+        "month": "2026-10",
+        "inflow_jpy": 3000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-11",
+        "inflow_jpy": 4000000,
+        "outflow_jpy": 4000000,
+        "closing_jpy": 14000000
+      },
+      {
+        "month": "2026-12",
+        "inflow_jpy": 2000000,
+        "outflow_jpy": 1000000,
+        "closing_jpy": 15000000
+      }
+    ],
+    "repayment_history": [],
+    "grade_history": [],
+    "collateral": {
+      "asset": "なし",
+      "valuation_jpy": 0,
+      "guarantee": "なし"
+    },
+    "credit_limit": {
+      "limit_jpy": 0,
+      "used_jpy": 0
+    },
+    "credit_alerts": [
+      "決算実績1期"
+    ]
+  }
+}
