@@ -18,11 +18,13 @@ class ProbeTest(unittest.TestCase):
         self.session = self.enter(patch.object(app.boto3, "Session"))
         self.sts = self.session.return_value.client
         os.environ.update(WORKLOAD_NAME="dbx", OAUTH_PROVIDER="provider", ENTRA_CLIENT="client",
-                          ENTRA_ISSUER="issuer", REGISTRY_AUD="registry", RUNTIME_AUD="runtime")
+                          ENTRA_ISSUER="issuer", REGISTRY_AUD="registry", RUNTIME_AUD="runtime", MCP_AUD="mcp", INFERENCE_AUD="inference",
+                          MCP_GATEWAY_ID="mcp", A2A_GATEWAY_ID="a2a", INFERENCE_GATEWAY_ID="llm", MODEL_ID="nova")
         self.identity = self.sts.return_value
         self.identity.get_workload_access_token.return_value = {"workloadAccessToken": "wat"}
         self.identity.get_resource_oauth2_token.side_effect = [
-            self.token("registry", "Registry.Discover.Agent"), self.token("runtime", "RiskAgent.Invoke")]
+            self.token("registry", "Registry.Discover.Agent"), self.token("runtime", "RiskAgent.Invoke"),
+            self.token("mcp", "MCP.Invoke"), self.token("inference", "Gateway.Invoke")]
         self.generate.return_value.expiration_time = 2000
         self.enter(patch.object(app, "time", return_value=1))
         self.sts.return_value.get_caller_identity.return_value = {"Arn": "arn:aws:sts::123:assumed-role/demo/session"}
@@ -53,7 +55,7 @@ class ProbeTest(unittest.TestCase):
         self.identity.get_workload_access_token.assert_called_once_with(workloadName="dbx")
         self.assertEqual([c.kwargs for c in self.identity.get_resource_oauth2_token.call_args_list],
                          [dict(workloadIdentityToken="wat", oauth2Flow="M2M", resourceCredentialProviderName="provider",
-                               scopes=[f"api://{aud}/.default"]) for aud in ("registry", "runtime")])
+                               scopes=[f"api://{aud}/.default"]) for aud in ("registry", "runtime", "mcp", "inference")])
         self.generate.assert_called_once_with(credential_name="example")
         self.sts.return_value.get_caller_identity.assert_called_once_with()
         self.assertEqual(self.session.call_args.kwargs["aws_session_token"], self.generate.return_value.aws_temp_credentials.session_token)
@@ -101,9 +103,36 @@ class ProbeTest(unittest.TestCase):
                 records = {"empty": [], "multiple": [r, r]}.get(fault, [r])
                 return app.httpx.Response(200, json={"registryRecords": records})
             if len(self.calls) == 2:
-                return app.httpx.Response(200, json={"url": url.rstrip("/"), "protocolVersion": "0.3.0",
+                return app.httpx.Response(200, json={"url": url.rstrip("/") if fault == "direct" else app.gateway("A2A") + "/risk/invocations", "protocolVersion": "0.3.0",
                     "skills": [] if fault == "skill" else [{"id": "risk"}]})
-            rid = json.loads(request.content)["id"]
+            payload = json.loads(request.content)
+            if len(self.calls) == 3:
+                r = {"registryArn": "arn:aws:agent-registry:ap-northeast-1:123:registry/demo",
+                     "status": "APPROVED", "name": "aws-autodetected-123-ap-northeast-1-mcp",
+                     "recordType": "GATEWAY", "descriptors": {"mcpServer": {"data": json.dumps({
+                         "remotes": [{"url": "bad" if fault == "mcp" else app.gateway("MCP") + "/mcp"}]})}}}
+                return app.httpx.Response(200, json={"registryRecords": [r]})
+            if request.url.path == "/mcp":
+                method = payload["method"]
+                if method == "notifications/initialized":
+                    return app.httpx.Response(202)
+                if method == "initialize":
+                    result = {"protocolVersion": "2025-03-26"}
+                elif not payload["params"]:
+                    result = {"tools": [{"name": "credit___get_credit_information"}], "nextCursor": "2"}
+                else:
+                    from pathlib import Path
+                    tool = json.loads((Path(__file__).resolve().parents[1]/"deploy/policy_mcp/tools.json").read_text())[0]
+                    tool["name"] = app.POLICY
+                    result = {"tools": [tool]}
+                return app.httpx.Response(200, headers={"Mcp-Session-Id": "sid"},
+                    json={"jsonrpc": "2.0", "id": payload["id"], "result": result})
+            if request.url.path.startswith("/inference/"):
+                first = len(payload["messages"]) == 1
+                msg = use("1") if first else final("risk")
+                return app.httpx.Response(200, json={"stopReason": "tool_use" if first else "end_turn",
+                                                    "output": {"message": msg}})
+            rid = payload["id"]
             data = {"request_id": "wrong" if fault == "id" else rid, "grade": "C", "score": 50,
                     "comment": "分析", "trend": [{"年度": 2025}]}
             return app.httpx.Response(200, json={"jsonrpc": "2.0", "id": rid,
@@ -116,7 +145,11 @@ class ProbeTest(unittest.TestCase):
         report = self.simulate()
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["result"]["score"], 50)
-        search, card, rpc = self.calls
+        search, card, _, init, notify, page1, page2, llm, rpc, last = self.calls
+        self.assertEqual(str(rpc.url), app.gateway("A2A") + "/risk/invocations")
+        self.assertEqual(page2.headers["mcp-session-id"], "sid")
+        self.assertNotIn("credit___", llm.content.decode())
+        self.assertEqual(len({req.headers["authorization"] for req in [search, card, init, llm]}), 4)
         self.assertNotEqual(search.headers["authorization"], card.headers["authorization"])
         self.assertEqual(card.headers["authorization"], rpc.headers["authorization"])
         self.assertNotIn(card.headers["authorization"][7:], str(report))
@@ -141,3 +174,111 @@ class ProbeTest(unittest.TestCase):
 
     def test_mismatched_id(self):
         self.assertFalse(self.simulate("id")["ok"])
+
+    def test_direct_runtime_rejected(self):
+        self.assertFalse(self.simulate("direct")["ok"])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_wrong_mcp_endpoint(self):
+        self.assertFalse(self.simulate("mcp")["ok"])
+        self.assertEqual(len(self.calls), 3)
+
+
+def use(uid, name="risk", **args):
+    return {"role": "assistant", "content": [{"toolUse": {"toolUseId": uid, "name": name, "input": args}}]}
+
+
+def final(mode):
+    return {"role": "assistant", "content": [{"text": json.dumps({"mode": mode, "answer": "説明"})}]}
+
+
+class DynamicTest(unittest.TestCase):
+    def setUp(self):
+        from pathlib import Path
+        from unittest.mock import Mock
+        text = (Path(__file__).resolve().parents[1]/"deploy/loan_policy/corporate_lending.md").read_text()
+        self.doc = dict(policy_id="001", version=1, source="s3://test/current/main.md", text=text)
+        self.search = Mock(return_value=[self.doc])
+        self.risk = Mock(return_value=dict(grade="C", registered_grade={"grade": "A"}, ratio=[21, 2]))
+        self.report = {}
+        self.policy = use("p", app.POLICY, topic=app.TOPICS[0])
+
+    def run_flow(self, *steps, amount=30000000):
+        items = iter(steps)
+        def ask(messages):
+            self.messages = messages
+            return next(items)
+        return app.consult(amount, "相談", ask, self.risk, self.search, self.report)
+
+    def test_policy_only(self):
+        self.assertIn("sources", self.run_flow(self.policy, final("policy")))
+        self.risk.assert_not_called()
+
+    def test_reverse_order_and_duplicates(self):
+        result = self.run_flow(self.policy, use("r"), use("r2"),
+                               use("p2", app.POLICY, topic=app.TOPICS[0]), final("terms"))
+        self.risk.assert_called_once()
+        self.search.assert_called_once()
+        self.assertEqual(json.dumps(self.messages).count('"registered_grade"'), 1)
+        self.assertEqual(json.dumps(self.messages).count('"policy_id"'), 1)
+        for expected in ["C2", "3.20%", "本部融資委員会", "返済計画書"]:
+            self.assertIn(expected, result["terms"])
+
+    def test_other_amount(self):
+        for amount, row in [(20000000, "C1"), (20000001, "C2"), (30000001, "C3")]:
+            result = self.run_flow(use("r"), self.policy, final("terms"), amount=amount)
+            self.assertIn(row, result["terms"])
+        self.assertEqual(self.risk.call_count, 3)
+
+    def test_no_evidence(self):
+        self.assertIn("hold", self.run_flow(use("r"), final("terms")))
+        self.search.return_value = []
+        self.assertIn("hold", self.run_flow(self.policy, final("policy")))
+
+    def test_forbidden(self):
+        for msg in [use("a", "credit___get_credit_information"), use("b", customer_id="C002"),
+                    use("c", app.POLICY, topic="個別顧客情報")]:
+            with self.assertRaises(ValueError):
+                self.run_flow(msg)
+        self.risk.assert_not_called()
+        self.search.assert_not_called()
+
+    def test_upper_bounds(self):
+        batch = {"role": "assistant", "content": [use(str(i), app.POLICY, topic=t)["content"][0]
+                                                   for i, t in enumerate(app.TOPICS)]}
+        self.assertIn("hold", self.run_flow(batch))
+        self.assertEqual(self.search.call_count, 4)
+        self.assertIn("hold", self.run_flow(*(use(str(i)) for i in range(5))))
+        self.risk.assert_called_once()
+        self.assertEqual(self.report["rounds"], 5)
+
+    def test_timeout_not_retried(self):
+        self.risk.side_effect = app.httpx.ReadTimeout("timeout")
+        with self.assertRaises(app.httpx.ReadTimeout):
+            self.run_flow(use("a"), use("b"))
+        self.risk.assert_called_once()
+
+    def test_policy_arguments(self):
+        def handle(request):
+            payload = json.loads(request.content)
+            self.assertEqual(payload["method"], "tools/call")
+            self.assertEqual(payload["params"], {"name": "policy___search_loan_policy",
+                "arguments": {"product": "法人追加融資", "as_of": "2026-12-31", "topic": app.TOPICS[1]}})
+            return app.httpx.Response(200, json={"jsonrpc": "2.0", "id": payload["id"],
+                "result": {"content": [{"type": "text", "text": json.dumps({"results": [self.doc]})}]}})
+        with app.httpx.Client(transport=app.httpx.MockTransport(handle)) as client:
+            policy = app.Policy(client, "https://test/mcp", "test")
+            policy.day = "2026-12-31"
+            self.assertEqual(policy.search(app.TOPICS[1]), [self.doc])
+
+    def test_same_document_across_topics(self):
+        self.run_flow(self.policy, use("b", app.POLICY, topic=app.TOPICS[1]), final("policy"))
+        self.assertEqual(self.search.call_count, 2)
+        self.assertEqual(json.dumps(self.messages).count('"policy_id"'), 1)
+
+    def test_exact_ratio_and_missing_grade(self):
+        self.risk.return_value["ratio"] = [10, 1]
+        result = self.run_flow(use("r"), self.policy, final("terms"))
+        self.assertNotIn("返済計画書", result["terms"])
+        self.risk.return_value.pop("grade")
+        self.assertIn("hold", self.run_flow(use("r"), self.policy, final("terms")))

@@ -22,3 +22,15 @@ env:
     value: "wt4Sr3KeERbv3Tz8"
   - name: RISK_NAME
     value: "api_learning_risk_agent"
+  - name: MCP_AUD
+    value: "d69d57fb-8a4a-4ed6-b12e-7073983cc7f0"
+  - name: INFERENCE_AUD
+    value: "76f84dcd-dc1f-40e3-8608-dec0fbd80536"
+  - name: MCP_GATEWAY_ID
+    value: "api-learning-mcp-jwt-gw-nxsfkupklc"
+  - name: A2A_GATEWAY_ID
+    value: "api-learning-a2a-jwt-gw-w3cyr1cayd"
+  - name: INFERENCE_GATEWAY_ID
+    value: "api-learning-inference-jwt-gw-prfvsyzlv7"
+  - name: MODEL_ID
+    value: "jp.amazon.nova-2-lite-v1:0"
