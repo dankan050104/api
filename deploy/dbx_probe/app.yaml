@@ -34,3 +34,11 @@ env:
     value: "api-learning-inference-jwt-gw-prfvsyzlv7"
   - name: MODEL_ID
     value: "jp.amazon.nova-2-lite-v1:0"
+  - name: MLFLOW_TRACKING_URI
+    value: "databricks"
+  - name: MLFLOW_EXPERIMENT_ID
+    value: "3005957563180086"
+  - name: MLFLOW_USE_DEFAULT_TRACER_PROVIDER
+    value: "false"
+  - name: OTEL_PYTHON_STARLETTE_EXCLUDED_URLS
+    value: "/$|/favicon.ico$"

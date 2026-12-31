@@ -12,6 +12,7 @@ class ProbeTest(unittest.TestCase):
             self.addCleanup(p.stop)
             return p.start()
         self.enter = start
+        self.enter(patch.dict(os.environ, MLFLOW_EXPERIMENT_ID=""))
         self.enter(patch.dict(os.environ, DATABRICKS_CLIENT_ID="app", EXPECTED_SP="app",
                               UC_CREDENTIAL="example", EXPECTED_ROLE="arn:aws:iam::123:role/demo"))
         self.generate = self.enter(patch.object(app, "WorkspaceClient")).return_value.credentials.generate_temporary_service_credential
@@ -81,13 +82,16 @@ class ProbeTest(unittest.TestCase):
             transport = app.httpx.ASGITransport(app=app.create_app())
             async with app.httpx.AsyncClient(transport=transport, base_url="http://test") as c:
                 self.assertIn("サンプル商事", (await c.get("/")).text)
+                for cid in ("C006", None, [], "C001 "):
+                    res = await c.post("/analyze", json={"amount_jpy": 1, "customer_id": cid})
+                    self.assertEqual(res.status_code, 400)
                 for amount in (0, -1, True, 1.1, "1", None):
                     self.assertEqual((await c.post("/analyze", json={"amount_jpy": amount})).status_code, 400)
                 self.assertEqual((await c.get("/analyze")).status_code, 405)
         asyncio.run(check())
         self.generate.assert_not_called()
 
-    def simulate(self, fault=""):
+    def simulate(self, fault="", customer="C001"):
         os.environ.update(REGISTRY_ID="demo", RISK_NAME="risk")
         url = "https://bedrock-agentcore.ap-northeast-1.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aap-northeast-1%3A123%3Aruntime%2Frisk-abc/invocations/"
         card = url + ".well-known/agent-card.json"
@@ -127,29 +131,40 @@ class ProbeTest(unittest.TestCase):
                     result = {"tools": [tool]}
                 return app.httpx.Response(200, headers={"Mcp-Session-Id": "sid"},
                     json={"jsonrpc": "2.0", "id": payload["id"], "result": result})
-            if request.url.path.startswith("/inference/"):
-                first = len(payload["messages"]) == 1
-                msg = use("1") if first else final("risk")
-                return app.httpx.Response(200, json={"stopReason": "tool_use" if first else "end_turn",
-                                                    "output": {"message": msg}})
             rid = payload["id"]
             data = {"request_id": "wrong" if fault == "id" else rid, "grade": "C", "score": 50,
                     "comment": "分析", "trend": [{"年度": 2025}]}
             return app.httpx.Response(200, json={"jsonrpc": "2.0", "id": rid,
                 "result": {"parts": [{"kind": "data", "data": data}]}})
         client = app.httpx.Client(transport=app.httpx.MockTransport(handle))
-        with patch.object(app.httpx, "Client", return_value=client):
-            return app.advise(30000000)
+        import io
+        def invoke(**kwargs):
+            payload = json.loads(kwargs["body"])
+            self.model_inputs.append(payload)
+            first = len(payload["messages"]) == 1
+            msg = use("1") if first else final("risk")
+            reply = {"stopReason": "tool_use" if first else "end_turn", "output": {"message": msg}}
+            return {"body": io.BytesIO(json.dumps(reply).encode())}
+        self.model_inputs = []
+        with patch.object(app.httpx, "Client", return_value=client), patch.object(app, "inference_client") as sdk:
+            sdk.return_value.invoke_model.side_effect = invoke
+            return app.advise(30000000, customer_id=customer)
+
+    def test_customer_switch(self):
+        self.assertTrue(self.simulate(customer="C005")["ok"])
+        self.assertEqual(json.loads(self.calls[-1].content)["params"]["message"]["parts"][0]["data"]["customer_id"], "C005")
+        self.assertIn("サンプルテクノロジー", str(self.model_inputs))
+        self.assertNotIn("サンプル商事", str(self.model_inputs))
 
     def test_analysis(self):
         report = self.simulate()
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["result"]["score"], 50)
-        search, card, _, init, notify, page1, page2, llm, rpc, last = self.calls
+        search, card, _, init, notify, page1, page2, rpc = self.calls
         self.assertEqual(str(rpc.url), app.gateway("A2A") + "/risk/invocations")
         self.assertEqual(page2.headers["mcp-session-id"], "sid")
-        self.assertNotIn("credit___", llm.content.decode())
-        self.assertEqual(len({req.headers["authorization"] for req in [search, card, init, llm]}), 4)
+        self.assertNotIn("credit___", str(self.model_inputs))
+        self.assertEqual(len({req.headers["authorization"] for req in [search, card, init]}), 3)
         self.assertNotEqual(search.headers["authorization"], card.headers["authorization"])
         self.assertEqual(card.headers["authorization"], rpc.headers["authorization"])
         self.assertNotIn(card.headers["authorization"][7:], str(report))
@@ -209,6 +224,18 @@ class DynamicTest(unittest.TestCase):
             self.messages = messages
             return next(items)
         return app.consult(amount, "相談", ask, self.risk, self.search, self.report)
+
+    def test_isolated_graphs(self):
+        for cid in ("C001", "C005"):
+            steps = iter([use("same-id"), final("risk")])
+            def ask(messages):
+                prompt = json.loads(messages[0]["content"][0]["text"])
+                self.assertEqual(prompt["顧客"], app.CUSTOMERS[cid])
+                return next(steps)
+            result = app.consult(1, "相談", ask, self.risk, self.search, self.report, cid)
+            self.assertIn("answer", result)
+            self.assertEqual(self.report["rounds"], 2)
+        self.assertEqual(self.risk.call_count, 2)
 
     def test_policy_only(self):
         self.assertIn("sources", self.run_flow(self.policy, final("policy")))

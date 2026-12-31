@@ -1,5 +1,8 @@
 """融資相談支援Agent。資格情報を要求間で共有しない。"""
 import base64
+import html
+import logging
+from contextlib import closing
 import json
 import os
 import re
@@ -9,15 +12,48 @@ from pathlib import Path
 from time import time
 from urllib.parse import quote
 
+from opentelemetry.instrumentation.utils import suppress_instrumentation
+if __package__:
+    from .loan_graph import run_graph
+else:
+    from loan_graph import run_graph
+
 import boto3
 import httpx
 import uvicorn
+from botocore import UNSIGNED
+from botocore.config import Config
 from botocore.exceptions import ClientError
 from databricks.sdk import WorkspaceClient
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
+
+
+CUSTOMERS = json.loads(Path(__file__).with_name("customers.json").read_text(encoding="utf-8"))
+PROVIDER = None
+
+
+def instrument(app):
+    """起動時に一度だけ設定する。業務スパンは手動で作らない。"""
+    global PROVIDER
+    if not os.getenv("MLFLOW_EXPERIMENT_ID"):
+        return
+    try:
+        import mlflow
+        from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
+        from opentelemetry.instrumentation.starlette import StarletteInstrumentor
+
+        mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
+        mlflow.set_experiment(experiment_id=os.environ["MLFLOW_EXPERIMENT_ID"])
+        mlflow.langchain.autolog(log_traces=True)
+        mlflow.bedrock.autolog()
+        PROVIDER = mlflow.tracing.get_bridged_tracer_provider()
+        BotocoreInstrumentor().instrument(tracer_provider=PROVIDER)
+        StarletteInstrumentor.instrument_app(app, tracer_provider=PROVIDER)
+    except Exception as exc:
+        logging.warning("MLflow initialization unavailable: %s", type(exc).__name__)
 
 
 def probe(tokens):
@@ -212,8 +248,8 @@ class Policy:
         return json.loads(item["text"])["results"]
 
 
-def risk(client, url, headers, rid, amount):
-    data = {"customer_id": "C001", "amount_jpy": amount, "request_id": rid}
+def risk(client, url, headers, rid, amount, customer_id):
+    data = {"customer_id": customer_id, "amount_jpy": amount, "request_id": rid}
     message = {"role": "user", "messageId": rid, "kind": "message", "parts": [{"kind": "data", "data": data}]}
     rpc = {"jsonrpc": "2.0", "id": rid, "method": "message/send", "params": {"message": message}}
     body = client.post(url, json=rpc, headers=headers).raise_for_status().json()
@@ -240,11 +276,30 @@ modeは信用分析のみrisk、一般規程のみpolicy、個社の条件terms�
 実際の承認や他社の分析はしない。"""
 
 
-def infer(client, token, messages, tools):
-    url = gateway("INFERENCE") + "/inference/model/" + os.environ["MODEL_ID"] + "/invoke"
+def inference_client(token):
+    """要求専用クライアント。JWTはSDKの引数・共有環境変数に入れない。"""
+    endpoint = gateway("INFERENCE") + "/inference"
+    client = boto3.session.Session().client(
+        "bedrock-runtime", region_name="ap-northeast-1", endpoint_url=endpoint,
+        config=Config(signature_version=UNSIGNED, retries={"total_max_attempts": 1}))
+
+    def authorize(request, **kwargs):
+        if not request.url.startswith(endpoint + "/model/"):
+            raise ValueError("unexpected_endpoint")
+        request.headers["Authorization"] = "Bearer " + token
+
+    client.meta.events.register("before-sign.bedrock-runtime.InvokeModel", authorize)
+    return client
+
+
+def infer(client, messages, tools):
     body = {"messages": messages, "system": [{"text": SYSTEM}], "toolConfig": {"tools": tools},
             "inferenceConfig": {"temperature": 0, "maxTokens": 1500}}
-    reply = client.post(url, headers={"Authorization": "Bearer " + token}, json=body).raise_for_status().json()
+    # 推論だけはMLflow Bedrockに任せ、Botocoreの二重計上を防ぐ。
+    with suppress_instrumentation():
+        response = client.invoke_model(modelId=os.environ["MODEL_ID"], contentType="application/json",
+                                       accept="application/json", body=json.dumps(body, ensure_ascii=False))
+    reply = json.loads(response["body"].read())
     if reply["stopReason"] not in ("tool_use", "end_turn"):
         raise ValueError("inference")
     return reply["output"]["message"]
@@ -289,96 +344,52 @@ def terms(result, documents, amount):
     return matches[0] if len(matches) == 1 else None
 
 
-def consult(amount, question, ask, analyze_risk, search, report):
+def ground(message, result, documents, amount):
+    raw = "".join(b.get("text", "") for b in message["content"]).strip()
+    try:
+        final = json.loads(raw.removeprefix("```json").removesuffix("```"))
+        mode, answer = final["mode"], final["answer"]
+    except (ValueError, TypeError, KeyError):
+        return {"hold": "回答形式を確認できません。"}
+    if result.get("hold"):
+        return result
+    if not isinstance(answer, str) or not answer.strip():
+        return {"hold": "回答なし"}
+    if mode == "terms":
+        summary = terms(result, documents.values(), amount)
+        if not summary:
+            return {"hold": "参考格付・償還年数または該当規程の根拠が不足しています。"}
+        result["terms"] = summary
+    elif not (mode == "risk" and result and not documents or mode == "policy" and documents and not result):
+        return {"hold": "相談に必要な根拠を確認できません。"}
+    result["answer"] = answer
+    result["sources"] = [f'融規第{d["policy_id"]}号 第{d["version"]}版 {d["source"]}'
+                         for d in documents.values()]
+    return result
+
+
+def consult(amount, question, ask, analyze_risk, search, report, customer_id="C001"):
     """各要求に閉じた履歴。既に投入した資料は参照のみを追加する。"""
     messages = [{"role": "user", "content": [{"text": json.dumps(
-        {"顧客": "サンプル商事", "希望額円": amount, "相談": question}, ensure_ascii=False)}]}]
-    history, documents, result, ids = {}, {}, {}, set()
-    report["calls"] = []
-    for turn in range(5):
-        report.update(stage="inference", rounds=turn + 1)
-        message = ask(messages)
-        if message["role"] != "assistant":
-            raise ValueError("role")
-        uses = [block["toolUse"] for block in message["content"] if "toolUse" in block]
-        if not uses:
-            report["stage"] = "grounding"
-            raw = "".join(b.get("text", "") for b in message["content"]).strip()
-            try:
-                final = json.loads(raw.removeprefix("```json").removesuffix("```"))
-                mode, answer = final["mode"], final["answer"]
-            except (ValueError, TypeError, KeyError):
-                return {"hold": "回答形式を確認できません。"}
-            if result.get("hold"):
-                return result
-            if not isinstance(answer, str) or not answer.strip():
-                return {"hold": "回答なし"}
-            if mode == "terms":
-                summary = terms(result, documents.values(), amount)
-                if not summary:
-                    return {"hold": "参考格付・償還年数または該当規程の根拠が不足しています。"}
-                result["terms"] = summary
-            elif not (mode == "risk" and result and not documents or mode == "policy" and documents and not result):
-                return {"hold": "相談に必要な根拠を確認できません。"}
-            result["answer"] = answer
-            result["sources"] = [f'融規第{d["policy_id"]}号 第{d["version"]}版 {d["source"]}'
-                                 for d in documents.values()]
-            return result
-        if turn == 4:
-            break
-        messages.append(message)
-        replies = []
-        for use in uses:
-            report["stage"] = "dispatch"
-            uid, name, args = use["toolUseId"], use["name"], use["input"]
-            if not uid or uid in ids:
-                raise ValueError("tool_id")
-            ids.add(uid)
-            if name == "risk" and args == {}:
-                key = ("risk", "C001", amount)
-            elif name == POLICY and isinstance(args, dict) and set(args) == {"topic"} and args["topic"] in TOPICS:
-                key = (POLICY, args["topic"])
-            else:
-                raise ValueError("not_allowed")
-            if key in history:
-                output = {"previousToolUseId": history[key]}
-            else:
-                if len(history) >= 4:
-                    return {"hold": "照会回数の上限です。"}
-                history[key] = uid
-                report["calls"].append(name if name == "risk" else args["topic"])
-                if name == "risk":
-                    report["stage"] = "a2a"
-                    result = analyze_risk()
-                    output = dict(result)
-                else:
-                    report["stage"] = "policy"
-                    output = {"results": [], "references": []}
-                    for doc in search(args["topic"]):
-                        source = doc["source"]
-                        if source in documents:
-                            if documents[source]["text"] != doc["text"]:
-                                raise ValueError("changed_policy")
-                            output["references"].append(source)
-                        else:
-                            documents[source] = doc
-                            output["results"].append(doc)
-            replies.append({"toolResult": {"toolUseId": uid, "content": [{"json": output}]}})
-        messages.append({"role": "user", "content": replies})
-    return {"hold": "推論回数の上限です。"}
+        {"顧客": CUSTOMERS[customer_id], "希望額円": amount, "相談": question}, ensure_ascii=False)}]}]
+    return run_graph(messages, ask, analyze_risk, search, report, POLICY, TOPICS,
+                     lambda message, result, docs: ground(message, result, docs, amount))
 
 
-def advise(amount, question=DEFAULT):
+def advise(amount, question=DEFAULT, customer_id="C001"):
     rid = str(uuid.uuid4())
     tokens = {}
     report = probe(tokens)
-    report["business_id"] = rid
+    report.update(business_id=rid, customer_id=customer_id)
     if not report["ok"]:
         return report
     report["ok"] = False
     try:
         report["stage"] = "registry_search"
         with httpx.Client(timeout=150, follow_redirects=False) as client:
+            if PROVIDER is not None:
+                from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+                HTTPXClientInstrumentor.instrument_client(client, tracer_provider=PROVIDER)
             record, card_url, _ = discover(client, tokens["registry"])
             report.update(record_id=record, stage="agent_card")
             headers = {"Authorization": "Bearer " + tokens["runtime"],
@@ -391,11 +402,16 @@ def advise(amount, question=DEFAULT):
             policy = Policy(client, mcp_endpoint(client, tokens["registry"]), tokens["mcp"])
             report["stage"] = "tools_list"
             tools = policy.tools()
-            result = consult(amount, question,
-                             lambda msgs: infer(client, tokens["inference"], msgs, tools),
-                             lambda: risk(client, card["url"], headers, rid, amount), policy.search, report)
+            report["stage"] = "inference"
+            with closing(inference_client(tokens["inference"])) as model:
+                result = consult(amount, question, lambda msgs: infer(model, msgs, tools),
+                                 lambda: risk(client, card["url"], headers, rid, amount, customer_id),
+                                 policy.search, report, customer_id)
             report.update(ok=True, stage="hold" if result.get("hold") else "complete",
                           amount_jpy=amount, result=result)
+    except ClientError as exc:
+        report["aws_error"] = exc.response["Error"]["Code"]
+        report["aws_request_id"] = exc.response.get("ResponseMetadata", {}).get("RequestId")
     except httpx.HTTPStatusError as exc:
         report["http_status"] = exc.response.status_code
         report["aws_request_id"] = exc.response.headers.get("x-amzn-requestid")
@@ -410,6 +426,9 @@ async def analyze(request):
             raise ValueError()
         payload = await request.json()
         amount = payload["amount_jpy"]
+        customer_id = payload.get("customer_id", "C001")
+        if not isinstance(customer_id, str) or customer_id not in CUSTOMERS:
+            return JSONResponse({"ok": False, "stage": "customer_id"}, status_code=400)
         question = payload.get("question", DEFAULT)
         if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1000:
             return JSONResponse({"ok": False, "stage": "question"}, status_code=400)
@@ -417,17 +436,24 @@ async def analyze(request):
             raise ValueError()
     except (KeyError, TypeError, ValueError):
         return JSONResponse({"ok": False, "stage": "amount_jpy"}, status_code=400)
-    report = await run_in_threadpool(advise, amount, question.strip())
+    report = await run_in_threadpool(advise, amount, question.strip(), customer_id)
     return JSONResponse(report, status_code=200 if report["ok"] else 502, headers={"Cache-Control": "no-store"})
 
 
 def create_app():
     page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
 
+    options = "".join(f'<option value="{html.escape(cid)}">{cid}　{html.escape(name)}</option>'
+                      for cid, name in CUSTOMERS.items())
+    page = page.replace("<!--customers-->", options)
+
     async def home(request):
         return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
-    return Starlette(routes=[Route("/", home), Route("/analyze", analyze, methods=["POST"])])
+    app = Starlette(routes=[Route("/", home), Route("/analyze", analyze, methods=["POST"])])
+
+    instrument(app)
+    return app
 
 
 if __name__ == "__main__":

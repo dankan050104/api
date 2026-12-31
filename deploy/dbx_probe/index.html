@@ -2,7 +2,7 @@
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>融資相談支援 | サンプル商事</title>
+<title>融資相談支援</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#152f40;font:16px/1.7 system-ui,sans-serif}
 header{background:#112f40;color:white;padding:18px 6%;display:flex;justify-content:space-between;align-items:center}
@@ -16,11 +16,13 @@ button{background:#006d65;color:white;font-weight:bold;cursor:pointer;border:0;p
 table{border-collapse:collapse;width:100%;font-size:clamp(12px,2vw,16px);margin:20px 0 30px;font-variant-numeric:tabular-nums}
 td,th{padding:10px 4px;text-align:right;border-bottom:1px solid #dae4e7}th{background:#f1f6f6}#comment{white-space:pre-wrap;overflow-wrap:anywhere}footer{overflow-wrap:anywhere}
 label:first-child{flex-basis:100%}textarea{width:100%;display:block;font:inherit;padding:12px;border:1px solid #91a9b3;border-radius:8px}#answer,#sources{white-space:pre-wrap;overflow-wrap:anywhere}
+select{display:block;width:100%;padding:12px;border-radius:8px;border:1px solid #91a9b3;background:white;color:#152f40;font:18px system-ui;margin:6px 0 18px}
 </style>
 <header><strong>融資相談支援</strong><span>学習環境 / 架空データ</span></header>
 <main>
 <section>
-<small>法人顧客　C001</small><h1>サンプル商事</h1>
+<h1>法人融資の相談</h1>
+<label>対象顧客<select id="customer" form="form"><!--customers--></select></label>
 <form id="form">
 <label>相談内容<textarea id="question" rows="3" required maxlength="1000">希望額での信用リスク、融資条件、決裁者と確認事項を教えてください。</textarea></label>
 <label>追加融資希望額（円）<input id="amount" type="number" min="1" max="9007199254740991" step="1" required value="30000000"></label>
@@ -41,16 +43,21 @@ label:first-child{flex-basis:100%}textarea{width:100%;display:block;font:inherit
 </main>
 <script>
 const el=id=>document.getElementById(id);
+el('customer').onchange=()=>{
+ el('result').hidden=true;
+ el('state').textContent='';
+ el('trace').textContent='';
+};
 el('form').onsubmit=async event=>{
  event.preventDefault();
  if(el('submit').disabled)return;
  const amount=el('amount').valueAsNumber;
- el('question').disabled=el('submit').disabled=el('amount').disabled=el('result').hidden=true;
+ el('customer').disabled=el('question').disabled=el('submit').disabled=el('amount').disabled=el('result').hidden=true;
  el('state').className='';
  el('state').textContent='利用できる機能を探索し、必要な情報を照会しています…';
  el('trace').textContent='';
  try{
-  const response=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({amount_jpy:amount,question:el("question").value})});
+  const response=await fetch('/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({customer_id:el("customer").value,amount_jpy:amount,question:el("question").value})});
   const r=await response.json();
   el('trace').textContent=[r.business_id&&'要求ID '+r.business_id,r.record_id&&'Registry '+r.record_id,r.skill&&'Skill '+r.skill,(r.aws_request_id||r.request_id)&&'AWS要求ID '+(r.aws_request_id||r.request_id)].filter(Boolean).join('　/　');
   if(!r.ok){
@@ -72,12 +79,12 @@ el('form').onsubmit=async event=>{
    for(const value of [y.年度,y.売上,y.営業利益率+'%',y.回収日数+'日'])row.insertCell().textContent=value;
   }
   el('comment').textContent=(d.comment||'').replace(/^#+\s*/gm,'').replaceAll('**','');
-  el('state').textContent=(d.hold?'保留':'相談完了')+'　希望額 '+amount.toLocaleString('ja-JP')+' 円';
+  el('state').textContent=el('customer').selectedOptions[0].textContent+'　'+(d.hold?'保留':'相談完了')+'　希望額 '+amount.toLocaleString('ja-JP')+' 円';
   el('result').hidden=false;
  }catch{
   el('state').className='error';
   el('state').textContent='応答を確認できません。再実行する前にAppのログを確認してください。';
- }finally{el('question').disabled=el('submit').disabled=el('amount').disabled=false}
+ }finally{el('customer').disabled=el('question').disabled=el('submit').disabled=el('amount').disabled=false}
 };
 </script>
 </html>
