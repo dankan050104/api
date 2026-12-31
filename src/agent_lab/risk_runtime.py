@@ -271,6 +271,19 @@ async def ping(request):
     return JSONResponse({"status":"Healthy"})
 
 
+def agent_card_url():
+    """Runtime起動時にCardへ掲載する信用リスク分析の実行先を決める。"""
+    public = os.getenv("PUBLIC_AGENT_URL")
+    if not public:
+        return os.environ["AGENTCORE_RUNTIME_URL"]
+    if not re.fullmatch(
+        r"https://[a-z0-9-]+\.gateway\.bedrock-agentcore\.ap-northeast-1\.amazonaws\.com/risk/invocations/?",
+        public,
+    ):
+        raise ValueError("PUBLIC_AGENT_URL に東京のA2A Gatewayの /risk/invocations を指定してください")
+    return public.removesuffix("/")
+
+
 def create_app(url):
     title = "信用リスク分析"
     card = AgentCard(name=title, description="架空企業の参考格付と確認事項", version="1.0.0",
@@ -286,5 +299,5 @@ def create_app(url):
 
 
 if __name__ == "__main__":
-    uvicorn.run(create_app(os.environ["AGENTCORE_RUNTIME_URL"]), host="0.0.0.0", port=9000,
+    uvicorn.run(create_app(agent_card_url()), host="0.0.0.0", port=9000,
                 access_log=False)

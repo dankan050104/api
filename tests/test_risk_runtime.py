@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import httpx
 from botocore.exceptions import ClientError
-from risk_runtime import create_app
+from risk_runtime import agent_card_url, create_app
 
 
 # サンプル商事の直近3期。登録格付だけ意図的にBに変え、試算Cと区別する。
@@ -46,6 +46,29 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, MCP))
         self.mcp = self.enterContext(patch("risk_runtime.httpx.Client")).return_value.__enter__.return_value.post
         self.mcp.side_effect = gateway
+
+    async def test_card_url(self):
+        runtime = "https://example.org/direct/invocations"
+        public = "https://test-gw.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/risk/invocations"
+        for value, expected in [(None, runtime), ("", runtime), (public, public), (public + "/", public)]:
+            with self.subTest(value=value), patch.dict(os.environ, {"AGENTCORE_RUNTIME_URL": runtime}):
+                os.environ.pop("PUBLIC_AGENT_URL", None)
+                if value is not None:
+                    os.environ["PUBLIC_AGENT_URL"] = value
+                transport = httpx.ASGITransport(app=create_app(agent_card_url()))
+                async with httpx.AsyncClient(transport=transport, base_url="https://example.org") as client:
+                    response = await client.get("/.well-known/agent-card.json")
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["url"], expected)
+                    self.assertEqual(response.json()["skills"][0]["id"], "risk")
+
+    def test_invalid_card_url(self):
+        public = "https://test-gw.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/risk/invocations"
+        for value in [public.replace("https:", "http:"), public + "?key=x", " ",
+                      public.replace("/risk/", "/other/"), public.replace(".com/", ".com.example.org/")]:
+            with self.subTest(value=value), patch.dict(os.environ, PUBLIC_AGENT_URL=value):
+                with self.assertRaisesRegex(ValueError, "PUBLIC_AGENT_URL"):
+                    agent_card_url()
 
     async def test_rpc(self):
         url = "https://example.org/"
