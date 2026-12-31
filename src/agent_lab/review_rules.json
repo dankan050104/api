@@ -1,0 +1,8 @@
+{
+  "version": "fictional-1",
+  "articles": [
+    {"article": 3, "grades": ["C", "D"], "text": "格付CまたはDの場合、追加審査を必要とする。"},
+    {"article": 4, "amount_jpy_gt": 20000000, "text": "追加融資額が2,000万円を超える場合、本部決裁を必要とする。"},
+    {"article": 5, "years_gt": 10, "text": "追加融資後の簡易債務償還年数が10年を超える場合、返済計画書を必要とする。"}
+  ]
+}

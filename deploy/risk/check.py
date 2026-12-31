@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import sys
 import uuid
 from pathlib import Path
 from urllib.parse import quote
@@ -11,10 +12,28 @@ import boto3
 import httpx
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/agent_lab"))
+from local_mlflow import local_mlflow
+from loan_trace import LoanTrace
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("customer", choices=["C005", "C001"])
     args = parser.parse_args()
+    rid = str(uuid.uuid4())
+    sdk = local_mlflow()
+    trace = LoanTrace(rid, sdk is not None)
+    print("要求ID", rid, flush=True)
+    try:
+        with trace.span("信用リスク分析依頼（WSL）", "CHAIN",
+                        inputs={"customer_id": args.customer, "amount_jpy": 30000000}) as span:
+            span["outputs"] = invoke(args, rid)
+    finally:
+        trace.save(sdk)
+
+
+def invoke(args, rid):
     arn = os.environ["RISK_RUNTIME_ARN"]
     if not re.fullmatch(r"arn:aws:bedrock-agentcore:ap-northeast-1:\d{12}:runtime/[A-Za-z0-9_-]+", arn):
         raise SystemExit("東京リージョンのRuntime ARNを指定してください")
@@ -24,7 +43,6 @@ def main():
     token = identity.get_resource_oauth2_token(workloadIdentityToken=wat, oauth2Flow="M2M",
         resourceCredentialProviderName="api-learning-loan-advisor-entra-m2m",
         scopes=["api://8e565077-7ae9-4b92-b679-14b075f70e5b/.default"])["accessToken"]
-    rid = str(uuid.uuid4())
     headers = {"Authorization":"Bearer " + token, "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id":rid}
     data = dict(customer_id=args.customer, amount_jpy=30000000, request_id=rid)
     msg = dict(role="user", messageId=rid, kind="message", parts=[dict(kind="data",data=data)])
@@ -53,6 +71,7 @@ def main():
             raise SystemExit("分析結果が期待値と不一致")
         print("無認証",status,"認証あり",response.status_code,"要求ID",rid,"Card",path)
         print(json.dumps(result,ensure_ascii=False,indent=2))
+        return {key: result[key] for key in ("request_id","grade","score","hold") if key in result}
 
 
 if __name__ == "__main__":

@@ -1,0 +1,3 @@
+export MLFLOW_TRACING_ENABLED=true
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+export MLFLOW_EXPERIMENT_NAME=api-learning
