@@ -570,7 +570,13 @@ def create_app():
 
     app = Starlette(routes=[Route("/", home), Route("/analyze", analyze, methods=["POST"])])
 
-    app.routes.extend(advisor_routes(os.getenv("ADVISOR_PUBLIC_URL"), consultation_input, advise))
+    if os.getenv("ADVISOR_PUBLIC_URL"):
+        raise ValueError("Replace ADVISOR_PUBLIC_URL with ADVISOR_AUD")
+    if audience := os.getenv("ADVISOR_AUD"):
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", os.getenv("A2A_GATEWAY_ID", "")):
+            raise ValueError("Invalid A2A_GATEWAY_ID")
+        app.routes.extend(advisor_routes(gateway("A2A"), os.getenv("ENTRA_ISSUER", ""),
+                                         audience, consultation_input, advise))
     return instrument(app) or app
 
 

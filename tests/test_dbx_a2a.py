@@ -9,7 +9,11 @@ import httpx
 from a2a.types import AgentCard, SendMessageSuccessResponse
 from deploy.dbx_probe import app
 
-URL = "https://demo.aws.databricksapps.com/api/a2a"
+URL = "https://demo.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/advisor/api/a2a"
+TENANT = "11111111-1111-4111-8111-111111111111"
+AUD = "22222222-2222-4222-8222-222222222222"
+ENV = dict(ADVISOR_AUD=AUD, A2A_GATEWAY_ID="demo", MLFLOW_EXPERIMENT_ID="",
+           ENTRA_ISSUER=f"https://login.microsoftonline.com/{TENANT}/v2.0")
 CARD = "/api/.well-known/agent-card.json"
 
 
@@ -20,7 +24,7 @@ class AdvisorTest(unittest.IsolatedAsyncioTestCase):
         self.message = dict(kind="message", messageId="incoming", contextId="context", role="user",
                             parts=[dict(kind="data", data=self.data)])
         self.body = dict(jsonrpc="2.0", id=17, method="message/send", params=dict(message=self.message))
-        with patch.dict(os.environ, ADVISOR_PUBLIC_URL=URL, MLFLOW_EXPERIMENT_ID=""), patch.object(app, "advise") as self.work:
+        with patch.dict(os.environ, ENV, clear=True), patch.object(app, "advise") as self.work:
             server = app.create_app()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="https://wrong.example")
         self.addAsyncCleanup(self.client.aclose)
@@ -37,13 +41,33 @@ class AdvisorTest(unittest.IsolatedAsyncioTestCase):
     async def test_card(self):
         card = AgentCard.model_validate((await self.client.get(CARD)).json())
         self.assertEqual((card.url, card.protocol_version, card.skills[0].id), (URL, "0.3.0", "loan_advice"))
-        self.assertEqual(card.security, [{"databricks": []}])
+        scope = f"api://{AUD}/.default"
+        self.assertEqual(card.security, [{"entra": [scope]}])
+        self.assertEqual(list(card.security_schemes), ["entra"])
+        scheme = card.security_schemes["entra"].root
+        self.assertEqual(scheme.type, "oauth2")
+        flow = scheme.flows.client_credentials
+        self.assertEqual(flow.token_url, f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token")
+        self.assertEqual(list(flow.scopes), [scope])
+        self.assertIn("LoanAdvisor.Invoke", flow.scopes[scope])
+        for forbidden in ("databricks", "wrong.example", "client_secret", "access_token"):
+            self.assertNotIn(forbidden, card.model_dump_json().lower())
         self.work.assert_not_called()
 
+    async def test_invalid_public_config(self):
+        for key, value in (("ADVISOR_PUBLIC_URL", "https://demo.aws.databricksapps.com/api/a2a"),
+                           ("ADVISOR_AUD", "not-a-guid"), ("A2A_GATEWAY_ID", "demo.evil/path"),
+                           ("A2A_GATEWAY_ID", ""), ("ENTRA_ISSUER", ""),
+                           ("ENTRA_ISSUER", ENV["ENTRA_ISSUER"] + "?redirect=evil")):
+            with self.subTest(key=key, value=value), patch.dict(os.environ, {**ENV, key: value}, clear=True):
+                with self.assertRaisesRegex(ValueError, key):
+                    app.create_app()
+
     async def test_disabled(self):
-        with patch.dict(os.environ, ADVISOR_PUBLIC_URL="", MLFLOW_EXPERIMENT_ID=""):
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.create_app()), base_url=URL.split('/api')[0]) as c:
+        with patch.dict(os.environ, {}, clear=True):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app.create_app()), base_url="https://demo.example") as c:
                 self.assertEqual((await c.get(CARD)).status_code, 404)
+                self.assertEqual((await c.post("/api/a2a")).status_code, 404)
                 self.assertEqual((await c.get("/")).status_code, 200)
 
     async def test_complete(self):

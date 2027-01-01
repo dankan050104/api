@@ -1,7 +1,7 @@
 command: ["python", "app.py"]
 env:
-  - name: ADVISOR_PUBLIC_URL
-    value: "https://mcp-a-002-dev-7474645045274769.aws.databricksapps.com/api/a2a"
+  - name: ADVISOR_AUD
+    value: "afd90d50-8e8c-4b63-b377-9f052a101745"
   - name: UC_CREDENTIAL
     value: "api-learning-loan-advisor-dbx"
   - name: EXPECTED_ROLE

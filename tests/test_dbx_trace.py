@@ -72,7 +72,8 @@ def offline(flag):
         headers = {} if flag == "local" else {"traceparent": f"00-{upstream}-{parent}-{flag}"}
         a2a = flag == "a2a"
         if a2a:
-            os.environ["ADVISOR_PUBLIC_URL"] = "https://demo.aws.databricksapps.com/api/a2a"
+            os.environ.update(A2A_GATEWAY_ID="demo", ADVISOR_AUD="22222222-2222-4222-8222-222222222222",
+                              ENTRA_ISSUER="https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0")
         if flag in ("file", "duplicate", "a2a"):
             headers = [("traceparent", f"00-{upstream}-{parent}-01")] * (2 if flag == "duplicate" else 1)
         calls = []

@@ -3,7 +3,8 @@ import re
 import uuid
 
 from a2a.types import (AgentCapabilities, AgentCard, AgentSkill, DataPart,
-                       HTTPAuthSecurityScheme, Message, Part, SecurityScheme,
+                       ClientCredentialsOAuthFlow, Message, OAuth2SecurityScheme,
+                       OAuthFlows, Part, SecurityScheme,
                        SendMessageRequest, SendMessageSuccessResponse)
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
@@ -21,20 +22,29 @@ def rpc_error(call_id, code, message):
                         headers={"Cache-Control": "no-store"})
 
 
-def advisor_routes(url, validate, advise):
-    if not url:
-        return []
-    if not re.fullmatch(r"https://[a-z0-9-]+\.aws\.databricksapps\.com/api/a2a", url):
-        raise ValueError("Invalid ADVISOR_PUBLIC_URL")
+def advisor_routes(gateway_url, issuer, audience, validate, advise):
+    # 公開するのはGateway入口の認証契約。Appsへの転送用資格情報は含めない。
+    guid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+    if not re.fullmatch(guid, audience):
+        raise ValueError("Invalid ADVISOR_AUD")
+    if not re.fullmatch(r"https://login\.microsoftonline\.com/" + guid + r"/v2\.0", issuer):
+        raise ValueError("Invalid ENTRA_ISSUER")
+    scope = f"api://{audience}/.default"
+    flow = ClientCredentialsOAuthFlow(
+        tokenUrl=issuer.removesuffix("/v2.0") + "/oauth2/v2.0/token",
+        scopes={scope: "融資相談支援APIのアプリロール LoanAdvisor.Invoke を事前に付与"},
+    )
+    auth = OAuth2SecurityScheme(flows=OAuthFlows(clientCredentials=flow))
     card = AgentCard(
         name="融資相談支援", description="架空企業の信用分析と融資規程に基づく相談支援",
-        version="1.0.0", url=url, capabilities=AgentCapabilities(streaming=False),
+        version="1.0.0", url=gateway_url + "/advisor" + RPC_PATH,
+        capabilities=AgentCapabilities(streaming=False),
         defaultInputModes=["application/json"], defaultOutputModes=["application/json"],
         skills=[AgentSkill(id="loan_advice", name="法人融資相談", tags=["loan"],
                            description="userのDataPart 1件。customer_id、amount_jpy（正の整数円）、"
                                        "question（1〜1000字）、request_id（UUID）を指定。")],
-        securitySchemes={"databricks": SecurityScheme(root=HTTPAuthSecurityScheme(scheme="bearer"))},
-        security=[{"databricks": []}])
+        securitySchemes={"entra": SecurityScheme(root=auth)},
+        security=[{"entra": [scope]}])
 
     async def agent_card(request):
         return JSONResponse(card.model_dump(mode="json", by_alias=True, exclude_none=True))
