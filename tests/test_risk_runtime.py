@@ -6,6 +6,7 @@ import uuid
 from unittest.mock import patch
 
 import httpx
+from a2a.types import AgentCard
 from botocore.exceptions import ClientError
 from risk_runtime import agent_card_url, create_app
 
@@ -43,28 +44,54 @@ def gateway(url, *, headers, json):
 
 class RiskTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, MCP))
+        self.enterContext(patch.dict(os.environ, **MCP,
+            ENTRA_ISSUER="https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111/v2.0",
+            RISK_AUD="22222222-2222-2222-2222-222222222222"))
         self.mcp = self.enterContext(patch("risk_runtime.httpx.Client")).return_value.__enter__.return_value.post
         self.mcp.side_effect = gateway
 
     async def test_card_url(self):
-        runtime = "https://example.org/direct/invocations"
         public = "https://test-gw.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/risk/invocations"
-        for value, expected in [(None, runtime), ("", runtime), (public, public), (public + "/", public)]:
-            with self.subTest(value=value), patch.dict(os.environ, {"AGENTCORE_RUNTIME_URL": runtime}):
-                os.environ.pop("PUBLIC_AGENT_URL", None)
-                if value is not None:
-                    os.environ["PUBLIC_AGENT_URL"] = value
+        scope = "api://22222222-2222-2222-2222-222222222222/.default"
+        for value in (public, public + "/"):
+            with self.subTest(value=value), patch.dict(os.environ, PUBLIC_AGENT_URL=value):
                 transport = httpx.ASGITransport(app=create_app(agent_card_url()))
                 async with httpx.AsyncClient(transport=transport, base_url="https://example.org") as client:
                     response = await client.get("/.well-known/agent-card.json")
-                    self.assertEqual(response.status_code, 200)
-                    self.assertEqual(response.json()["url"], expected)
-                    self.assertEqual(response.json()["skills"][0]["id"], "risk")
+                self.assertEqual(response.status_code, 200)
+                AgentCard.model_validate_json(response.content)
+                card = response.json()
+                self.assertEqual(card["url"], public)
+                self.assertEqual(card["version"], "2.0.0")
+                self.assertEqual(card["protocolVersion"], "0.3.0")
+                self.assertEqual(card["preferredTransport"], "JSONRPC")
+                self.assertEqual(card["skills"][0]["id"], "risk")
+                self.assertEqual(card["security"], [{"entra": [scope]}])
+                flow = card["securitySchemes"]["entra"]["flows"]["clientCredentials"]
+                self.assertEqual(flow["tokenUrl"], "https://login.microsoftonline.com/"
+                                 "11111111-1111-1111-1111-111111111111/oauth2/v2.0/token")
+                self.assertEqual(list(flow["scopes"]), [scope])
+                self.assertIn("RiskAgent.Invoke", flow["scopes"][scope])
+                self.assertNotIn("AgentCard.Read", response.text)
+                self.mcp.assert_not_called()
+
+    def test_invalid_card_auth(self):
+        for key, invalid in (("RISK_AUD", "not-guid"), ("ENTRA_ISSUER", os.environ["ENTRA_ISSUER"] + "/extra")):
+            for value in (None, invalid):
+                with self.subTest(key=key, value=value), patch.dict(os.environ):
+                    os.environ.pop(key)
+                    if value:
+                        os.environ[key] = value
+                    with self.assertRaisesRegex(ValueError, key):
+                        create_app("https://example.org/")
 
     def test_invalid_card_url(self):
         public = "https://test-gw.gateway.bedrock-agentcore.ap-northeast-1.amazonaws.com/risk/invocations"
-        for value in [public.replace("https:", "http:"), public + "?key=x", " ",
+        with patch.dict(os.environ, AGENTCORE_RUNTIME_URL="https://example.org/direct"):
+            os.environ.pop("PUBLIC_AGENT_URL", None)
+            with self.assertRaisesRegex(ValueError, "PUBLIC_AGENT_URL"):
+                agent_card_url()
+        for value in ["", public.replace("https:", "http:"), public + "?key=x", " ",
                       public.replace("/risk/", "/other/"), public.replace(".com/", ".com.example.org/")]:
             with self.subTest(value=value), patch.dict(os.environ, PUBLIC_AGENT_URL=value):
                 with self.assertRaisesRegex(ValueError, "PUBLIC_AGENT_URL"):
@@ -87,7 +114,7 @@ class RiskTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await client.get("/ping")).status_code, 200)
                 card = (await client.get("/.well-known/agent-card.json")).json()
                 self.assertEqual(card["skills"][0]["id"], "risk")
-                self.assertEqual(card["securitySchemes"]["entra"]["scheme"], "bearer")
+                self.assertEqual(card["securitySchemes"]["entra"]["type"], "oauth2")
                 async def send(customer="C001", amount=30000000, headers=None):
                     rid = str(uuid.uuid4())
                     data = dict(customer_id=customer, amount_jpy=amount, request_id=rid)

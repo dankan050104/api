@@ -20,7 +20,8 @@ from a2a.server.apps import A2AStarletteApplication
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.tasks import InMemoryTaskStore
 from a2a.types import (AgentCapabilities, AgentCard, AgentSkill, DataPart,
-                       HTTPAuthSecurityScheme, Message, Part, SecurityScheme)
+                       ClientCredentialsOAuthFlow, Message, OAuth2SecurityScheme,
+                       OAuthFlows, Part, SecurityScheme)
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from starlette.responses import JSONResponse
@@ -273,9 +274,7 @@ async def ping(request):
 
 def agent_card_url():
     """Runtime起動時にCardへ掲載する信用リスク分析の実行先を決める。"""
-    public = os.getenv("PUBLIC_AGENT_URL")
-    if not public:
-        return os.environ["AGENTCORE_RUNTIME_URL"]
+    public = os.getenv("PUBLIC_AGENT_URL", "")
     if not re.fullmatch(
         r"https://[a-z0-9-]+\.gateway\.bedrock-agentcore\.ap-northeast-1\.amazonaws\.com/risk/invocations/?",
         public,
@@ -285,13 +284,36 @@ def agent_card_url():
 
 
 def create_app(url):
+    guid = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+    issuer = os.getenv("ENTRA_ISSUER", "")
+    audience = os.getenv("RISK_AUD", "")
+    if not re.fullmatch(r"https://login\.microsoftonline\.com/" + guid + r"/v2\.0", issuer):
+        raise ValueError("Invalid ENTRA_ISSUER")
+    if not re.fullmatch(guid, audience):
+        raise ValueError("Invalid RISK_AUD")
+
+    # 公開するのは分析実行用の権限。Registryの同期用資格はCardに含めない。
+    scope = f"api://{audience}/.default"
+    flow = ClientCredentialsOAuthFlow(
+        tokenUrl=issuer.removesuffix("/v2.0") + "/oauth2/v2.0/token",
+        scopes={scope: "信用リスク分析APIのアプリロール RiskAgent.Invoke を事前に付与"},
+    )
+    auth = OAuth2SecurityScheme(flows=OAuthFlows(clientCredentials=flow))
     title = "信用リスク分析"
-    card = AgentCard(name=title, description="架空企業の参考格付と確認事項", version="1.0.0",
-        url=url, capabilities=AgentCapabilities(), defaultInputModes=["application/json"],
-        defaultOutputModes=["application/json"], skills=[AgentSkill(id="risk", name=title,
-            description="customer_id、amount_jpy、request_idから分析", tags=["loan"])],
-        securitySchemes={"entra":SecurityScheme(root=HTTPAuthSecurityScheme(scheme="bearer", bearerFormat="JWT"))},
-        security=[{"entra":[]}])
+    card = AgentCard(
+        name=title, version="2.0.0", protocolVersion="0.3.0", preferredTransport="JSONRPC",
+        description="架空企業の決算と借入から追加融資時の信用リスクを分析する。融資可否の最終決裁は行わない。",
+        url=url, capabilities=AgentCapabilities(streaming=False),
+        defaultInputModes=["application/json"], defaultOutputModes=["application/json"],
+        skills=[AgentSkill(
+            id="risk", name=title, tags=["loan", "credit-risk"],
+            description="userのDataPartを1件指定。customer_id（Cと半角数字3桁）、"
+                        "amount_jpy（追加融資希望額、正の整数円）、request_id（UUID）が必須。"
+                        "参考格付・点数・財務推移・確認事項、または保留理由やエラーを返す。",
+        )],
+        securitySchemes={"entra": SecurityScheme(root=auth)},
+        security=[{"entra": [scope]}],
+    )
     handler = DefaultRequestHandler(agent_executor=RiskExecutor(), task_store=InMemoryTaskStore())
     app = A2AStarletteApplication(agent_card=card, http_handler=handler).build()
     app.add_route("/ping", ping, methods=["GET"])
