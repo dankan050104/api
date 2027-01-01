@@ -35,6 +35,38 @@ CUSTOMERS = json.loads(Path(__file__).with_name("customers.json").read_text(enco
 PROVIDER = None
 
 
+class InboundTrace:
+    """StarletteがHTTPスパンを開始する前に、外部親をMLflowへ登録する。"""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (scope["type"] != "http" or scope["path"] != "/analyze"
+                or scope["method"] != "POST"):
+            return await self.app(scope, receive, send)
+
+        from mlflow.tracing import set_tracing_context_from_http_request_headers
+        from opentelemetry import context, trace
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+        headers = scope.get("headers", [])
+        parents = [v for k, v in headers if k.lower() == b"traceparent"]
+        if not parents:
+            return await self.app(scope, receive, send)
+        carrier = {"traceparent": parents[0].decode("latin-1")}
+        states = [v.decode("latin-1") for k, v in headers if k.lower() == b"tracestate"]
+        if states:
+            carrier["tracestate"] = ",".join(states)
+        parent = TraceContextTextMapPropagator().extract(carrier, context=context.Context())
+        if len(parents) != 1 or not trace.get_current_span(parent).get_span_context().is_valid:
+            # 不正・複数の親をStarletteが別解釈しないよう、通常の新規受付へ戻す。
+            clean = [(k, v) for k, v in headers if k.lower() not in (b"traceparent", b"tracestate")]
+            return await self.app(dict(scope, headers=clean), receive, send)
+        with set_tracing_context_from_http_request_headers(carrier):
+            await self.app(scope, receive, send)
+
+
 def instrument(app):
     """起動時に一度だけ設定する。業務スパンは手動で作らない。"""
     global PROVIDER
@@ -42,16 +74,25 @@ def instrument(app):
         return
     try:
         import mlflow
+        from opentelemetry import trace
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
         from opentelemetry.instrumentation.botocore import BotocoreInstrumentor
         from opentelemetry.instrumentation.starlette import StarletteInstrumentor
 
         mlflow.set_tracking_uri(os.environ["MLFLOW_TRACKING_URI"])
         mlflow.set_experiment(experiment_id=os.environ["MLFLOW_EXPERIMENT_ID"])
+        # Experiment設定がProviderをリセットし得るため、この順序を維持する。
+        if isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
+            trace.set_tracer_provider(TracerProvider(sampler=ALWAYS_ON))
         mlflow.langchain.autolog(log_traces=True)
         mlflow.bedrock.autolog()
         PROVIDER = mlflow.tracing.get_bridged_tracer_provider()
+        if getattr(PROVIDER, "sampler", None) is not ALWAYS_ON:
+            logging.warning("Shared tracing provider does not use ALWAYS_ON")
         BotocoreInstrumentor().instrument(tracer_provider=PROVIDER)
         StarletteInstrumentor.instrument_app(app, tracer_provider=PROVIDER)
+        return InboundTrace(app)
     except Exception as exc:
         logging.warning("MLflow initialization unavailable: %s", type(exc).__name__)
 
@@ -496,8 +537,7 @@ def create_app():
 
     app = Starlette(routes=[Route("/", home), Route("/analyze", analyze, methods=["POST"])])
 
-    instrument(app)
-    return app
+    return instrument(app) or app
 
 
 if __name__ == "__main__":

@@ -8,11 +8,29 @@ from pathlib import Path
 
 class TraceTest(unittest.TestCase):
     def test_offline(self):
-        subprocess.run([sys.executable, str(Path(__file__).resolve())], check=True,
-                       cwd=Path(__file__).resolve().parents[1], timeout=60)
+        self.run_case("local")
+
+    def test_remote_unsampled(self):
+        self.run_case("00")
+
+    def test_remote_sampled(self):
+        self.run_case("01")
+
+    def test_invalid_parent(self):
+        self.run_case("invalid")
+
+    def run_case(self, flag):
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), flag],
+            cwd=Path(__file__).resolve().parents[1], timeout=60,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("NoOpSpan", result.stdout)
+        self.assertNotIn("Failed to start span", result.stdout)
+        print(result.stdout.strip())
 
 
-def offline():
+def offline(flag):
     import asyncio
     import io
     import json
@@ -37,7 +55,20 @@ def offline():
         import mlflow
         exp = mlflow.create_experiment("offline", artifact_location="file://" + tmp)
         os.environ["MLFLOW_EXPERIMENT_ID"] = exp
-        server = app.create_app()
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+        upstream = "0123456789abcdef0123456789abcdef"
+        parent = "0123456789abcdef"
+        remote = flag in ("00", "01")
+        headers = {} if flag == "local" else {"traceparent": f"00-{upstream}-{parent}-{flag}"}
+        if remote:
+            from mlflow.entities.trace_location import UnityCatalog
+            location = UnityCatalog("mock", "test", "runtime")
+            location._otel_spans_table_name = "mock.test.runtime_otel_spans"
+            with patch("mlflow.tracing.provider._resolve_experiment_uc_location", return_value=location):
+                server = app.create_app()
+        else:
+            server = app.create_app()
+        assert app.PROVIDER.sampler is ALWAYS_ON
         calls = []
 
         def send(self, request):
@@ -92,27 +123,68 @@ def offline():
 
         async def run():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://test") as c:
-                task = asyncio.create_task(c.post("/analyze", json={"amount_jpy": 1, "question": "mock-question"}))
+                task = asyncio.create_task(c.post("/analyze", headers=headers, json={"amount_jpy": 1, "question": "mock-question"}))
                 while not task.done():
                     await asyncio.sleep(0.02)
                 r = await task
                 assert r.status_code == 200
 
-        with patch.object(app, "advise", work), patch("botocore.httpsession.URLLib3Session.send", send):
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(app, "advise", work))
+            stack.enter_context(patch("botocore.httpsession.URLLib3Session.send", send))
+            if remote:
+                # UCへの送信を捕捉し、実テーブルには接続しない。
+                log = stack.enter_context(patch("mlflow.tracing.export.mlflow_v3.TracingClient.log_spans"))
             asyncio.run(run())
-        mlflow.flush_trace_async_logging()
-        traces = mlflow.MlflowClient().search_traces(locations=[exp])
-        print([[s.name for s in t.data.spans] for t in traces])
-        assert len(traces) == 1
+            mlflow.flush_trace_async_logging()
+        if remote:
+            # 同じプロセスで異なる上流の要求を並行受信しても親を混ぜない。
+            from opentelemetry import trace as otel
+            async def inspect(scope, receive, send):
+                await asyncio.sleep(0)
+                ctx = otel.get_current_span().get_span_context()
+                assert ctx.trace_id == scope["expected"]
+                assert ctx.is_remote
+
+            async def check_isolation():
+                before = otel.get_current_span().get_span_context()
+                entry = app.InboundTrace(inspect)
+                async def invoke(key):
+                    value = f"00-{key:032x}-{parent}-{flag}".encode()
+                    scope = dict(type="http", path="/analyze", method="POST",
+                                 headers=[(b"traceparent", value)], expected=key)
+                    await entry(scope, None, None)
+                    assert otel.get_current_span().get_span_context() == before
+                await asyncio.gather(invoke(123), invoke(456))
+            asyncio.run(check_isolation())
         risk.assert_called_once_with()
         assert [call.args[0] for call in search.call_args_list] == app.TOPICS[:3]
         assert report["calls"] == ["risk", *app.TOPICS[:3]]
-        trace = traces[0]
-        spans = trace.data.spans
-        print("usage", trace.info.token_usage)
-        assert "test-only-secret" not in str(trace.to_dict())
-        root, = [s for s in spans if s.parent_id is None]
+        if remote:
+            spans = [s for call in log.call_args_list for s in call.args[1]]
+            assert spans, "no UC export"
+            assert all(call.args[0] == location.full_otel_spans_table_name for call in log.call_args_list)
+            assert all(s.trace_id.endswith(upstream) for s in spans)
+            root, = [s for s in spans if s.parent_id == parent]
+            assert "test-only-secret" not in str([s.to_dict() for s in spans])
+        else:
+            traces = mlflow.MlflowClient().search_traces(locations=[exp])
+            assert len(traces) == 1
+            trace = traces[0]
+            spans = trace.data.spans
+            assert not trace.info.trace_id.endswith(upstream)
+            assert "test-only-secret" not in str(trace.to_dict())
+            root, = [s for s in spans if s.parent_id is None]
+            assert trace.info.token_usage == {"input_tokens": 57, "output_tokens": 33, "total_tokens": 90}
         assert root.name == "POST /analyze"
+        print(flag, root.trace_id, root.parent_id, len(spans))
+        ids = {s.span_id for s in spans}
+        assert len(ids) == len(spans)
+        assert all(s is root or s.parent_id in ids for s in spans)
+        assert all(s.trace_id == root.trace_id for s in spans)
+        graph, = [s for s in spans if s.name == "LangGraph"]
+        assert graph.parent_id == root.span_id
         names = [s.name for s in spans]
         for name in ("LangGraph", "POST", "risk", "reuse", "skip", "final_infer", "STS.GetCallerIdentity",
                      "Bedrock AgentCore.GetWorkloadAccessToken"):
@@ -121,6 +193,7 @@ def offline():
         assert any(s.name == "dispatch" and "担保" in str(s.outputs) and "照会回数" in str(s.outputs)
                    for s in spans)
         llms = [s for s in spans if s.span_type == "LLM"]
+        assert sum(s.attributes["mlflow.chat.tokenUsage"]["total_tokens"] for s in llms) == 90
         assert len(calls) == len(llms) == 3 and names.count("infer") == 2
         assert any(app.POLICY in str(s.outputs) for s in llms)
         for llm in llms:
@@ -129,11 +202,10 @@ def offline():
             assert llm.attributes["mlflow.chat.tokenUsage"]["total_tokens"] == 30
         assert not any(s.name.startswith("chat ") or "gen_ai.usage.input_tokens" in s.attributes for s in spans)
         assert sum("mlflow.chat.tokenUsage" in s.attributes for s in spans) == 3
-        assert trace.info.token_usage == {"input_tokens": 57, "output_tokens": 33, "total_tokens": 90}
         for span in spans:
             if span.span_type != "LLM":
                 assert "mock-question" not in str((span.inputs, span.outputs))
 
 
 if __name__ == "__main__":
-    offline()
+    offline(sys.argv[1])
