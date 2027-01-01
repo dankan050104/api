@@ -16,6 +16,12 @@ class TraceTest(unittest.TestCase):
     def test_remote_sampled(self):
         self.run_case("01")
 
+    def test_inherited_id_in_local_experiment(self):
+        self.run_case("file")
+
+    def test_duplicate_parent(self):
+        self.run_case("duplicate")
+
     def test_invalid_parent(self):
         self.run_case("invalid")
 
@@ -27,6 +33,7 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("NoOpSpan", result.stdout)
         self.assertNotIn("Failed to start span", result.stdout)
+        self.assertNotIn("Failed to send trace", result.stdout)
         print(result.stdout.strip())
 
 
@@ -60,6 +67,8 @@ def offline(flag):
         parent = "0123456789abcdef"
         remote = flag in ("00", "01")
         headers = {} if flag == "local" else {"traceparent": f"00-{upstream}-{parent}-{flag}"}
+        if flag in ("file", "duplicate"):
+            headers = [("traceparent", f"00-{upstream}-{parent}-01")] * (2 if flag == "duplicate" else 1)
         if remote:
             from mlflow.entities.trace_location import UnityCatalog
             location = UnityCatalog("mock", "test", "runtime")
@@ -136,6 +145,9 @@ def offline(flag):
             if remote:
                 # UCへの送信を捕捉し、実テーブルには接続しない。
                 log = stack.enter_context(patch("mlflow.tracing.export.mlflow_v3.TracingClient.log_spans"))
+                # ルート作成時はトレース情報もUC形式で送る。ローカルファイルには書かない。
+                start = stack.enter_context(patch("mlflow.tracing.export.mlflow_v3.TracingClient.start_trace",
+                                                  side_effect=lambda info: info))
             asyncio.run(run())
             mlflow.flush_trace_async_logging()
         if remote:
@@ -144,8 +156,10 @@ def offline(flag):
             async def inspect(scope, receive, send):
                 await asyncio.sleep(0)
                 ctx = otel.get_current_span().get_span_context()
-                assert ctx.trace_id == scope["expected"]
-                assert ctx.is_remote
+                assert not ctx.is_valid
+                assert not scope["headers"]
+                assert app.PROVIDER.id_generator.generate_trace_id() == scope["expected"]
+                assert app.PROVIDER.id_generator.generate_trace_id() != scope["expected"]
 
             async def check_isolation():
                 before = otel.get_current_span().get_span_context()
@@ -164,16 +178,18 @@ def offline(flag):
         if remote:
             spans = [s for call in log.call_args_list for s in call.args[1]]
             assert spans, "no UC export"
+            start.assert_called_once()
+            assert start.call_args.args[0].trace_id == spans[0].trace_id
             assert all(call.args[0] == location.full_otel_spans_table_name for call in log.call_args_list)
             assert all(s.trace_id.endswith(upstream) for s in spans)
-            root, = [s for s in spans if s.parent_id == parent]
+            root, = [s for s in spans if s.parent_id is None]
             assert "test-only-secret" not in str([s.to_dict() for s in spans])
         else:
             traces = mlflow.MlflowClient().search_traces(locations=[exp])
             assert len(traces) == 1
             trace = traces[0]
             spans = trace.data.spans
-            assert not trace.info.trace_id.endswith(upstream)
+            assert trace.info.trace_id.endswith(upstream) == (flag == "file")
             assert "test-only-secret" not in str(trace.to_dict())
             root, = [s for s in spans if s.parent_id is None]
             assert trace.info.token_usage == {"input_tokens": 57, "output_tokens": 33, "total_tokens": 90}

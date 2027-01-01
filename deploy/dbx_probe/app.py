@@ -3,6 +3,8 @@ import base64
 import html
 import logging
 from contextlib import closing
+from contextvars import ContextVar
+from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 import json
 import os
 import re
@@ -35,8 +37,24 @@ CUSTOMERS = json.loads(Path(__file__).with_name("customers.json").read_text(enco
 PROVIDER = None
 
 
+_incoming_id = ContextVar("incoming_trace_id", default=None)
+
+
+class RequestIds(RandomIdGenerator):
+    def generate_trace_id(self):
+        value = _incoming_id.get()
+        if value is None:
+            return super().generate_trace_id()
+        _incoming_id.set(None)
+        return value
+
+    def is_trace_id_random(self):
+        # 上流が採番したIDの乱数品質は保証できない。
+        return False
+
+
 class InboundTrace:
-    """StarletteがHTTPスパンを開始する前に、外部親をMLflowへ登録する。"""
+    """相談のHTTPスパンだけを上流と同じIDのローカルルートにする。"""
 
     def __init__(self, app):
         self.app = app
@@ -46,25 +64,29 @@ class InboundTrace:
                 or scope["method"] != "POST"):
             return await self.app(scope, receive, send)
 
-        from mlflow.tracing import set_tracing_context_from_http_request_headers
         from opentelemetry import context, trace
         from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
         headers = scope.get("headers", [])
         parents = [v for k, v in headers if k.lower() == b"traceparent"]
-        if not parents:
-            return await self.app(scope, receive, send)
-        carrier = {"traceparent": parents[0].decode("latin-1")}
-        states = [v.decode("latin-1") for k, v in headers if k.lower() == b"tracestate"]
-        if states:
-            carrier["tracestate"] = ",".join(states)
-        parent = TraceContextTextMapPropagator().extract(carrier, context=context.Context())
-        if len(parents) != 1 or not trace.get_current_span(parent).get_span_context().is_valid:
-            # 不正・複数の親をStarletteが別解釈しないよう、通常の新規受付へ戻す。
-            clean = [(k, v) for k, v in headers if k.lower() not in (b"traceparent", b"tracestate")]
-            return await self.app(dict(scope, headers=clean), receive, send)
-        with set_tracing_context_from_http_request_headers(carrier):
-            await self.app(scope, receive, send)
+        incoming = None
+        if len(parents) == 1:
+            carrier = {"traceparent": parents[0].decode("latin-1")}
+            parent = TraceContextTextMapPropagator().extract(carrier, context=context.Context())
+            span = trace.get_current_span(parent).get_span_context()
+            if span.is_valid:
+                incoming = span.trace_id
+
+        # ASGI計装による親の再抽出を防ぎ、呼出元のscopeは変更しない。
+        clean = dict(scope, headers=[(k, v) for k, v in headers
+                                     if k.lower() not in (b"traceparent", b"tracestate")])
+        token = _incoming_id.set(incoming)
+        previous = context.attach(trace.set_span_in_context(trace.INVALID_SPAN))
+        try:
+            return await self.app(clean, receive, send)
+        finally:
+            context.detach(previous)
+            _incoming_id.reset(token)
 
 
 def instrument(app):
@@ -84,7 +106,7 @@ def instrument(app):
         mlflow.set_experiment(experiment_id=os.environ["MLFLOW_EXPERIMENT_ID"])
         # Experiment設定がProviderをリセットし得るため、この順序を維持する。
         if isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
-            trace.set_tracer_provider(TracerProvider(sampler=ALWAYS_ON))
+            trace.set_tracer_provider(TracerProvider(sampler=ALWAYS_ON, id_generator=RequestIds()))
         mlflow.langchain.autolog(log_traces=True)
         mlflow.bedrock.autolog()
         PROVIDER = mlflow.tracing.get_bridged_tracer_provider()
@@ -92,6 +114,9 @@ def instrument(app):
             logging.warning("Shared tracing provider does not use ALWAYS_ON")
         BotocoreInstrumentor().instrument(tracer_provider=PROVIDER)
         StarletteInstrumentor.instrument_app(app, tracer_provider=PROVIDER)
+        if not isinstance(getattr(PROVIDER, "id_generator", None), RequestIds):
+            logging.warning("RequestIds unavailable, keeping upstream parent")
+            return app
         return InboundTrace(app)
     except Exception as exc:
         logging.warning("MLflow initialization unavailable: %s", type(exc).__name__)
