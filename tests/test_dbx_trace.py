@@ -46,13 +46,22 @@ def offline():
             assert request.headers["Authorization"] == b"Bearer test-only-secret"
             if len(calls) == 1:
                 tools = [("risk", {}), ("risk", {})]
-            else:
+            elif len(calls) == 2:
                 tools = [(app.POLICY, {"topic": topic}) for topic in app.TOPICS[:4]]
                 history = json.loads(request.body)["messages"][-1]["content"]
                 assert history[1]["toolResult"]["content"][0]["json"] == {"previousToolUseId": "1-0"}
+            else:
+                tools = []
+                body = json.loads(request.body)
+                assert "toolConfig" not in body and "追加照会は禁止" in body["system"][0]["text"]
+                assert len(body["messages"]) == 1
+                data = json.loads(body["messages"][0]["content"][0]["text"])
+                assert data["未実行"] == ["担保"] and data["信用分析"]["grade"] == "C"
             content = [{"toolUse": {"name": name, "input": args, "toolUseId": f"{len(calls)}-{i}"}}
                        for i, (name, args) in enumerate(tools)]
-            reply = {"stopReason": "tool_use", "output": {"message": {"role": "assistant", "content": content}},
+            if not tools:
+                content = [{"text": json.dumps({"mode": "hold", "answer": "規程不足"})}]
+            reply = {"stopReason": "tool_use" if tools else "end_turn", "output": {"message": {"role": "assistant", "content": content}},
                 "usage": {"inputTokens": 19, "outputTokens": 11, "totalTokens": 30}}
             return AWSResponse(request.url, 200, {"content-type": "application/json"},
                                HTTPResponse(body=io.BytesIO(json.dumps(reply).encode()), preload_content=False))
@@ -76,9 +85,9 @@ def offline():
                 HTTPXClientInstrumentor.instrument_client(c, tracer_provider=app.PROVIDER)
                 c.post("https://test.invalid/mcp", headers={"Authorization": "Bearer test-only-secret"})
             with app.closing(app.inference_client("test-only-secret")) as client:
-                result = app.consult(amount, question, lambda m: app.infer(client, m, []),
+                result = app.consult(amount, question, lambda m, final=False: app.infer(client, m, None if final else []),
                                      risk, search, report, customer)
-                assert result == {"hold": "照会回数の上限です。"}
+                assert result["hold"] and result["answer"] == "規程不足"
             return {"ok": True}
 
         async def run():
@@ -105,22 +114,22 @@ def offline():
         root, = [s for s in spans if s.parent_id is None]
         assert root.name == "POST /analyze"
         names = [s.name for s in spans]
-        for name in ("LangGraph", "POST", "risk", "reuse", "hold", "STS.GetCallerIdentity",
+        for name in ("LangGraph", "POST", "risk", "reuse", "skip", "final_infer", "STS.GetCallerIdentity",
                      "Bedrock AgentCore.GetWorkloadAccessToken"):
             assert names.count(name) == 1, name
         assert names.count("policy") == 3
         assert any(s.name == "dispatch" and "担保" in str(s.outputs) and "照会回数" in str(s.outputs)
                    for s in spans)
         llms = [s for s in spans if s.span_type == "LLM"]
-        assert len(calls) == len(llms) == names.count("infer") == 2
+        assert len(calls) == len(llms) == 3 and names.count("infer") == 2
         assert any(app.POLICY in str(s.outputs) for s in llms)
         for llm in llms:
             assert "invoke_model" in llm.name and "mock-question" in str(llm.inputs)
-            assert any(s.name == "infer" and s.span_id == llm.parent_id for s in spans)
+            assert any(s.name in ("infer", "final_infer") and s.span_id == llm.parent_id for s in spans)
             assert llm.attributes["mlflow.chat.tokenUsage"]["total_tokens"] == 30
         assert not any(s.name.startswith("chat ") or "gen_ai.usage.input_tokens" in s.attributes for s in spans)
-        assert sum("mlflow.chat.tokenUsage" in s.attributes for s in spans) == 2
-        assert trace.info.token_usage == {"input_tokens": 38, "output_tokens": 22, "total_tokens": 60}
+        assert sum("mlflow.chat.tokenUsage" in s.attributes for s in spans) == 3
+        assert trace.info.token_usage == {"input_tokens": 57, "output_tokens": 33, "total_tokens": 90}
         for span in spans:
             if span.span_type != "LLM":
                 assert "mock-question" not in str((span.inputs, span.outputs))

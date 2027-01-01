@@ -14,12 +14,13 @@ class State(TypedDict, total=False):
     reason: str
 
 
-def run_graph(messages, ask, analyze_risk, search, report, policy, topics, ground):
+def run_graph(messages, ask, analyze_risk, search, report, policy, topics, ground, summarize):
     # 顧客・金額は相談中不変。再利用キーを他の相談と共有しない。
     history, documents, result, ids = {}, {}, {}, set()
     uses, replies = [], []
     report["calls"] = []
     answer = {}
+    skipped = []
 
     def infer(state):
         turn = state["rounds"] + 1
@@ -49,9 +50,13 @@ def run_graph(messages, ask, analyze_risk, search, report, policy, topics, groun
         if (name, topic) in history:
             route = "reuse"
         elif len(history) >= 4:
-            route = "hold"
+            route = "skip"
         return {"tool": name, "topic": topic, "route": route,
-                "reason": "照会回数の上限です。" if route == "hold" else ""}
+                "reason": "照会回数の上限です。" if route == "skip" else ""}
+
+    def skip(state):
+        skipped.append(state["topic"] or state["tool"])
+        return {"count": len(history)}
 
     def reply(state, output):
         uid = uses[state["position"]]["toolUseId"]
@@ -87,13 +92,23 @@ def run_graph(messages, ask, analyze_risk, search, report, policy, topics, groun
         position = state["position"] + 1
         if position < len(uses):
             return {"position": position, "route": "dispatch"}
+        if len(history) >= 4:
+            return {"position": position, "route": "final_infer"}
         messages.append({"role": "user", "content": replies.copy()})
         replies.clear()
         return {"position": position, "route": "infer"}
 
+    def final_infer(state):
+        # 未完のtoolUse群を再送せず、取得済みの根拠だけで最後の1回を使う。
+        turn = state["rounds"] + 1
+        report.update(stage="final_inference", rounds=turn)
+        message = summarize(result, documents, skipped)
+        messages.append(message)
+        return {"rounds": turn, "reason": "照会上限到達・最終回答"}
+
     def finalize(state):
         report["stage"] = "grounding"
-        answer.update(ground(messages[-1], result, documents))
+        answer.update(ground(messages[-1], result, documents, state["count"] >= 4))
         return {"reason": answer.get("hold", "完了")}
 
     def hold(state):
@@ -101,13 +116,15 @@ def run_graph(messages, ask, analyze_risk, search, report, policy, topics, groun
         return {"reason": state["reason"]}
 
     graph = StateGraph(State)
-    for name, node in {"infer": infer, "dispatch": dispatch, "risk": risk, "policy": lookup,
+    for name, node in {"skip": skip, "final_infer": final_infer,
+                       "infer": infer, "dispatch": dispatch, "risk": risk, "policy": lookup,
                        "reuse": reuse, "collect": collect, "finalize": finalize, "hold": hold}.items():
         graph.add_node(name, node)
+    graph.add_edge("final_infer", "finalize")
     graph.add_edge(START, "infer")
     for name in ("infer", "dispatch", "collect"):
         graph.add_conditional_edges(name, lambda state: state["route"])
-    for name in ("risk", "policy", "reuse"):
+    for name in ("risk", "policy", "reuse", "skip"):
         graph.add_edge(name, "collect")
     for name in ("finalize", "hold"):
         graph.add_edge(name, END)

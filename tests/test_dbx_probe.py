@@ -220,7 +220,8 @@ class DynamicTest(unittest.TestCase):
 
     def run_flow(self, *steps, amount=30000000):
         items = iter(steps)
-        def ask(messages):
+        def ask(messages, final=False):
+            self.is_final = final
             self.messages = messages
             return next(items)
         return app.consult(amount, "相談", ask, self.risk, self.search, self.report)
@@ -270,10 +271,79 @@ class DynamicTest(unittest.TestCase):
         self.risk.assert_not_called()
         self.search.assert_not_called()
 
+    def four_calls(self):
+        return [use("r"), self.policy, use("d", app.POLICY, topic="決裁権限"),
+                use("c", app.POLICY, topic="担保")]
+
+    def test_malformed_final_body(self):
+        from unittest.mock import Mock, patch
+        client = Mock()
+        client.invoke_model.return_value = {"body": Mock()}
+        client.invoke_model.return_value["body"].read.return_value = b"invalid-json"
+        with patch.dict("os.environ", MODEL_ID="mock"):
+            self.assertIsNone(app.infer(client, [], None))
+        client.invoke_model.assert_called_once()
+
+    def test_limit_terms(self):
+        result = self.run_flow(*self.four_calls(), final("terms"))
+        self.assertTrue(self.is_final)
+        self.assertEqual(self.report["rounds"], 5)
+        self.assertEqual(self.report["calls"], ["risk", app.TOPICS[0], "決裁権限", "担保"])
+        self.assertEqual(result["answer"], "説明")
+        self.assertNotIn("hold", result)
+        for value in ("C2", "3.20%", "本部融資委員会", "返済計画書"):
+            self.assertIn(value, result["terms"])
+        self.assertEqual(len(self.messages), 1)
+        data = json.loads(self.messages[0]["content"][0]["text"])
+        self.assertEqual(data["相談内容"]["希望額円"], 30000000)
+        self.assertEqual(data["信用分析"]["grade"], "C")
+        self.assertEqual(data["取得済み規程"], [self.doc])
+
+    def test_partial_answer(self):
+        self.search.return_value = []
+        result = self.run_flow(*self.four_calls(), final("terms"))
+        self.assertIn("hold", result)
+        self.assertNotIn("terms", result)
+        self.assertEqual(result["answer"], "説明")
+        self.assertEqual(result["sources"], [])
+
+    def test_child_hold(self):
+        self.risk.return_value = {"hold": "財務実績が3期未満です"}
+        result = self.run_flow(*self.four_calls(), final("hold"))
+        self.assertEqual(result["hold"], "財務実績が3期未満です")
+        self.assertEqual(result["answer"], "説明")
+        self.assertNotIn("terms", result)
+
+    def test_invalid_final(self):
+        for reply in (use("extra"), None, {"role": "assistant", "content": [{"text": "bad"}]}):
+            with self.subTest(reply=reply):
+                result = self.run_flow(*self.four_calls(), reply)
+                self.assertIn("hold", result)
+                self.assertEqual(self.report["rounds"], 5)
+                self.assertEqual(len(self.report["calls"]), 4)
+
+    def test_batch_reuse_at_limit(self):
+        batch = self.four_calls() + [use("repeat"), use("extra", app.POLICY, topic="資金使途")]
+        msg = {"role": "assistant", "content": [m["content"][0] for m in batch]}
+        self.assertIn("terms", self.run_flow(msg, final("terms")))
+        self.risk.assert_called_once()
+        self.assertEqual(self.search.call_count, 3)
+        self.assertEqual(self.report["rounds"], 2)
+        self.assertEqual(json.loads(self.messages[0]["content"][0]["text"])["未実行"], ["資金使途"])
+
+    def test_limit_forbidden(self):
+        batch = self.four_calls() + [use("extra", "credit___get_credit_information")]
+        with self.assertRaises(ValueError):
+            self.run_flow({"role": "assistant", "content": [m["content"][0] for m in batch]})
+
     def test_upper_bounds(self):
         batch = {"role": "assistant", "content": [use(str(i), app.POLICY, topic=t)["content"][0]
                                                    for i, t in enumerate(app.TOPICS)]}
-        self.assertIn("hold", self.run_flow(batch))
+        self.assertIn("answer", self.run_flow(batch, final("policy")))
+        self.assertTrue(self.is_final)
+        payload = json.loads(self.messages[0]["content"][0]["text"])
+        self.assertEqual(payload["未実行"], [app.TOPICS[4]])
+        self.assertEqual(len(payload["取得済み規程"]), 1)
         self.assertEqual(self.search.call_count, 4)
         self.assertIn("hold", self.run_flow(*(use(str(i)) for i in range(5))))
         self.risk.assert_called_once()
