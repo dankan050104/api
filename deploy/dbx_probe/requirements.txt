@@ -9,3 +9,4 @@ opentelemetry-instrumentation-httpx==0.67b2
 opentelemetry-instrumentation-botocore==0.67b2
 langgraph==1.2.25
 langchain==1.4.10
+a2a-sdk==0.3.26

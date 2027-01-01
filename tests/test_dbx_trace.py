@@ -10,6 +10,9 @@ class TraceTest(unittest.TestCase):
     def test_offline(self):
         self.run_case("local")
 
+    def test_a2a(self):
+        self.run_case("a2a")
+
     def test_remote_unsampled(self):
         self.run_case("00")
 
@@ -67,23 +70,22 @@ def offline(flag):
         parent = "0123456789abcdef"
         remote = flag in ("00", "01")
         headers = {} if flag == "local" else {"traceparent": f"00-{upstream}-{parent}-{flag}"}
-        if flag in ("file", "duplicate"):
+        a2a = flag == "a2a"
+        if a2a:
+            os.environ["ADVISOR_PUBLIC_URL"] = "https://demo.aws.databricksapps.com/api/a2a"
+        if flag in ("file", "duplicate", "a2a"):
             headers = [("traceparent", f"00-{upstream}-{parent}-01")] * (2 if flag == "duplicate" else 1)
-        if remote:
-            from mlflow.entities.trace_location import UnityCatalog
-            location = UnityCatalog("mock", "test", "runtime")
-            location._otel_spans_table_name = "mock.test.runtime_otel_spans"
-            with patch("mlflow.tracing.provider._resolve_experiment_uc_location", return_value=location):
-                server = app.create_app()
-        else:
-            server = app.create_app()
-        assert app.PROVIDER.sampler is ALWAYS_ON
         calls = []
 
         def send(self, request):
             calls.append(request.url)
             assert request.url == app.gateway("INFERENCE") + "/inference/model/jp.amazon.nova-2-lite-v1%3A0/invoke"
             assert request.headers["Authorization"] == b"Bearer test-only-secret"
+            sent = json.loads(request.body)["system"][0]["text"]
+            assert sent == (app.SYSTEM if len(calls) < 3 else app.FINAL_SYSTEM)
+            assert sent.startswith(app.SYSTEM)
+            assert all(rule in sent for rule in ("termsを優先", "参考格付", "比較専用", "境界値", "Python", "独自に判定"))
+            assert ("追加照会は禁止" in sent) == (len(calls) == 3)
             if len(calls) == 1:
                 tools = [("risk", {}), ("risk", {})]
             elif len(calls) == 2:
@@ -110,7 +112,7 @@ def offline(flag):
         search = Mock(return_value=[])
         report = {}
 
-        def work(amount, question, customer):
+        def work(amount, question, customer, request_id=None):
             session = app.boto3.session.Session(aws_access_key_id="mock", aws_secret_access_key="mock",
                                                 region_name="ap-northeast-1")
             sts = session.client("sts")
@@ -128,19 +130,35 @@ def offline(flag):
                 result = app.consult(amount, question, lambda m, final=False: app.infer(client, m, None if final else []),
                                      risk, search, report, customer)
                 assert result["hold"] and result["answer"] == "規程不足"
-            return {"ok": True}
+            if a2a:
+                assert request_id == "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+            return {"ok": True, "result": result}
 
         async def run():
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://test") as c:
-                task = asyncio.create_task(c.post("/analyze", headers=headers, json={"amount_jpy": 1, "question": "mock-question"}))
+                payload = {"amount_jpy": 1, "question": "mock-question"}
+                if a2a:
+                    payload.update(customer_id="C001", request_id="aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
+                    msg = dict(kind="message", messageId="m", role="user", parts=[dict(kind="data", data=payload)])
+                    payload = dict(jsonrpc="2.0", id=1, method="message/send", params=dict(message=msg))
+                task = asyncio.create_task(c.post("/api/a2a" if a2a else "/analyze", headers=headers, json=payload))
                 while not task.done():
                     await asyncio.sleep(0.02)
                 r = await task
-                assert r.status_code == 200
+                assert r.status_code == 200 and "error" not in r.json()
 
         from contextlib import ExitStack
         with ExitStack() as stack:
             stack.enter_context(patch.object(app, "advise", work))
+            if remote:
+                from mlflow.entities.trace_location import UnityCatalog
+                location = UnityCatalog("mock", "test", "runtime")
+                location._otel_spans_table_name = "mock.test.runtime_otel_spans"
+                with patch("mlflow.tracing.provider._resolve_experiment_uc_location", return_value=location):
+                    server = app.create_app()
+            else:
+                server = app.create_app()
+            assert app.PROVIDER.sampler is ALWAYS_ON
             stack.enter_context(patch("botocore.httpsession.URLLib3Session.send", send))
             if remote:
                 # UCへの送信を捕捉し、実テーブルには接続しない。
@@ -189,11 +207,11 @@ def offline(flag):
             assert len(traces) == 1
             trace = traces[0]
             spans = trace.data.spans
-            assert trace.info.trace_id.endswith(upstream) == (flag == "file")
+            assert trace.info.trace_id.endswith(upstream) == (flag == "file" or a2a)
             assert "test-only-secret" not in str(trace.to_dict())
             root, = [s for s in spans if s.parent_id is None]
             assert trace.info.token_usage == {"input_tokens": 57, "output_tokens": 33, "total_tokens": 90}
-        assert root.name == "POST /analyze"
+        assert root.name == ("POST /api/a2a" if a2a else "POST /analyze")
         print(flag, root.trace_id, root.parent_id, len(spans))
         ids = {s.span_id for s in spans}
         assert len(ids) == len(spans)

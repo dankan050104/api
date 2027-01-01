@@ -91,7 +91,7 @@ class ProbeTest(unittest.TestCase):
         asyncio.run(check())
         self.generate.assert_not_called()
 
-    def simulate(self, fault="", customer="C001"):
+    def simulate(self, fault="", customer="C001", request_id=None):
         os.environ.update(REGISTRY_ID="demo", RISK_NAME="risk")
         url = "https://bedrock-agentcore.ap-northeast-1.amazonaws.com/runtimes/arn%3Aaws%3Abedrock-agentcore%3Aap-northeast-1%3A123%3Aruntime%2Frisk-abc/invocations/"
         card = url + ".well-known/agent-card.json"
@@ -148,7 +148,13 @@ class ProbeTest(unittest.TestCase):
         self.model_inputs = []
         with patch.object(app.httpx, "Client", return_value=client), patch.object(app, "inference_client") as sdk:
             sdk.return_value.invoke_model.side_effect = invoke
-            return app.advise(30000000, customer_id=customer)
+            return app.advise(30000000, customer_id=customer, request_id=request_id)
+
+    def test_forward_request_id(self):
+        rid = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa"
+        report = self.simulate(request_id=rid)
+        self.assertEqual(report["business_id"], rid)
+        self.assertEqual(json.loads(self.calls[-1].content)["params"]["message"]["parts"][0]["data"]["request_id"], rid)
 
     def test_customer_switch(self):
         self.assertTrue(self.simulate(customer="C005")["ok"])
